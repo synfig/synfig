@@ -30,14 +30,13 @@
 
 /* === H E A D E R S ======================================================= */
 
-#include <ETL/handle>
-
 #include <gtkmm/dialog.h>
 #include <gtkmm/filechooserdialog.h>
 #include <gtkmm/notebook.h>
 #include <gtkmm/messagedialog.h>
 #include <gtkmm/listbox.h>
 #include <gui/pluginmanager.h>
+
 /* === M A C R O S ========================================================= */
 
 /* === T Y P E D E F S ===================================================== */
@@ -62,6 +61,9 @@ private:
 
     std::vector<studio::Plugin> plugin_list;
     void build_listbox();
+    void build_notebook();
+    void save_plugin_config(const std::string &plugin_id, Gtk::Widget *config_widget);
+    void reset_plugin_config(const std::string &plugin_id, Gtk::Widget *config_widget);
     void on_install_plugin_button_clicked();
     void refresh();
 
