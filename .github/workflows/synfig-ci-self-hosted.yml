@@ -34,8 +34,4 @@ jobs:
     steps:
       - name: "Fix permissions on build folder"
         run: |
-          chmod -R u+w ./
-      - uses: actions/checkout@v4
-      - name: "Synfig Studio (source tarballs)"
-        run: |
-          ./autobuild/synfigstudio-release.sh
+          ../../../morevna-builds.tarballs/build-synfig.sh https://github.com/$GITHUB_REPOSITORY $GITHUB_REF
