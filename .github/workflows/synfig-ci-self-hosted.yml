@@ -32,6 +32,6 @@ jobs:
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      - name: "Fix permissions on build folder"
+      - name: "Synfig Studio (assembly of source tarballs) "
         run: |
           ../../../morevna-builds.tarballs/build-synfig.sh https://github.com/$GITHUB_REPOSITORY $GITHUB_REF
