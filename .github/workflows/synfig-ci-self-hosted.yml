@@ -34,4 +34,4 @@ jobs:
     steps:
       - name: "Synfig Studio (assembly of source tarballs) "
         run: |
-          ../../../morevna-builds.tarballs/build-synfig.sh https://github.com/$GITHUB_REPOSITORY $GITHUB_REF
+          ../../../../morevna-builds.tarballs/build-synfig.sh https://github.com/$GITHUB_REPOSITORY $GITHUB_REF
