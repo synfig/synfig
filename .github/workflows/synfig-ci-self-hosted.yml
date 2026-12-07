@@ -32,10 +32,6 @@ jobs:
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      - name: "Fix permissions on build folder"
+      - name: "Synfig Studio (assembly of source tarballs) "
         run: |
-          chmod -R u+w ./
-      - uses: actions/checkout@v4
-      - name: "Synfig Studio (source tarballs)"
-        run: |
-          ./autobuild/synfigstudio-release.sh
+          ../../../../morevna-builds.tarballs/build-synfig.sh https://github.com/$GITHUB_REPOSITORY $GITHUB_REF
