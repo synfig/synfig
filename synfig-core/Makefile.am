@@ -71,7 +71,6 @@ EXTRA_DIST = \
 	doxygen.cfg \
 	synfig.pc.in \
 	m4/pkgconfig.m4 \
-	m4/libxml++.m4 \
 	@PACKAGE_TARNAME@.pc.in \
 	pkg-info/macosx/core-resources/ReadMe.txt \
 	pkg-info/macosx/core-resources/Welcome.txt \
