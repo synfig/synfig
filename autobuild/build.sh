@@ -107,6 +107,10 @@ if [[ `uname` == "Darwin" ]]; then
 	# `pkg-config` to get library flags (libmng provides pkg-config (.pc) file from 2.0.3, but Debian still using 1.0.1).
 	export LDFLAGS="-L$(brew --prefix)/lib ${LDFLAGS}"
 
+	# Add path to system libxml2
+	# Required by this commit - 0c371ef85b725c87601
+	export CPPFLAGS="-I$(xcrun --show-sdk-path)/usr/include/libxml2 ${CPPFLAGS}"
+
 	#export LDFLAGS="-L$(brew --prefix gettext)/lib ${LDFLAGS}"
 	#export LDFLAGS="-L$(brew --prefix libomp)/lib ${LDFLAGS}"
 	#export LDFLAGS="-L$(brew --prefix libtool)/lib ${LDFLAGS}"
