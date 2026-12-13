@@ -81,7 +81,7 @@ public:
 		std::vector<StrokePoint> points;
 		bool prepared;
 		bool applied;
-		int stroke_index;
+		size_t stroke_index;
 		UndoMode undo_mode;
 
 	public:

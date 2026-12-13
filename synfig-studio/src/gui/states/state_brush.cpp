@@ -1117,7 +1117,8 @@ StateBrush_Context::create_image_layer_dialog()
 
 	// Generates next unique image ID
 	auto generate_next_id = [](std::string current_id) {
-		int number = 1, digit_count = 0;
+		int number = 1;
+		size_t digit_count = 0;
 		if (!current_id.empty() && isdigit(current_id.back())) {
 			while (digit_count < current_id.size() && isdigit(current_id[current_id.size() - 1 - digit_count]))
 				digit_count++;
@@ -1126,7 +1127,7 @@ StateBrush_Context::create_image_layer_dialog()
 			number = atoi(number_part.c_str());
 		}
 		number++;
-		const int min_digits = std::min(digit_count, 9);
+		const size_t min_digits = std::min(digit_count, size_t(9));
 		return strprintf("%s%0*d", current_id.c_str(), min_digits, number);
 	};
 
