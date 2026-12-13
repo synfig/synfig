@@ -35,6 +35,8 @@
 
 #include <gtkmm/widget.h>
 
+#include "json.h"
+
 /* === M A C R O S ========================================================= */
 
 /* === T Y P E D E F S ===================================================== */
@@ -46,13 +48,19 @@
 namespace JSON {
 
 /** Return a JSON object with dialog data (key: widget name -> value: widget data) */
-std::map<std::string, std::string> parse_dialog(const Gtk::Widget& dialog_contents);
+Object parse_dialog(const Gtk::Widget& dialog_contents);
 
 /** Set the dialog widget data with a JSON object values (key: widget name -> value: widget data) */
-void hydrate_dialog(Gtk::Container* container, const std::map<std::string, std::string>& values);
+// void hydrate_dialog(Gtk::Container* container, const std::map<std::string, std::string>& values);
+
+/** Set the dialog widget data with a JSON object values (key: widget name -> value: widget data) */
+void hydrate_dialog(Gtk::Container* container, const Object& values);
 
 /** Set the control widget data with a string value */
 void set_widget_value(Gtk::Widget* widget, const std::string& value);
+
+/** Set the control widget data with a JSON value */
+void set_widget_value(Gtk::Widget* widget, const Value& value);
 }
 
 #endif // JSON_TO_DIALOG_CONVERTER_H

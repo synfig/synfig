@@ -68,8 +68,8 @@ enum class ValueType
 
 struct MetaValues
 {
-	std::string default_value;
-	std::string saved_value;
+	JSON::Value default_value;
+	JSON::Value saved_value;
 };
 
 /* === P R O C E D U R E S ================================================= */
@@ -82,7 +82,7 @@ delete_meta_value(void* pdata)
 }
 
 static void
-set_meta_values_in_widget(Gtk::Widget& widget, const std::map<std::string, std::string>& values, ValueType value_type)
+set_meta_values_in_widget(Gtk::Widget& widget, const JSON::Object& values, ValueType value_type)
 {
 	auto it = values.find(widget.get_name());
 	if (it != values.end()) {
@@ -107,7 +107,7 @@ set_meta_values_in_widget(Gtk::Widget& widget, const std::map<std::string, std::
 }
 
 static void
-get_meta_values_in_widget(Gtk::Widget& widget, std::map<std::string, std::string>& values, ValueType value_type)
+get_meta_values_in_widget(Gtk::Widget& widget, JSON::Object& values, ValueType value_type)
 {
 	std::string name = widget.get_name();
 	if (!name.empty()) {
@@ -294,7 +294,7 @@ Dialog_PluginManager::reset_plugin_config(const std::string& plugin_id)
 			// Reload the configuration UI
 			Gtk::Container* container = get_plugin_tab_content_widget(notebook, plugin.name.get());
 			if (container) {
-				std::map<std::string, std::string> default_values;
+				JSON::Object default_values;
 				get_meta_values_in_widget(*container, default_values, ValueType::DEFAULT);
 
 				JSON::hydrate_dialog(container, default_values);
@@ -406,12 +406,16 @@ Dialog_PluginManager::build_notebook()
 					// Fill dialog with user settings
 					if (file_system->is_file(user_config_file.u8string())) {
 						auto user_saved_values = JSON::Parser::parse(user_config_file);
+						if (user_saved_values.is_object()) {
 
-						set_meta_values_in_widget(*config_widget, user_saved_values, ValueType::SAVED);
+							set_meta_values_in_widget(*config_widget, user_saved_values.get_object(), ValueType::SAVED);
 
-						// Fetch the stored user settings in user_config.json, if it exists
-						auto container = static_cast<Gtk::Container*>(config_widget);
-						JSON::hydrate_dialog(container, user_saved_values);
+							// Fetch the stored user settings in user_config.json, if it exists
+							auto container = static_cast<Gtk::Container*>(config_widget);
+							JSON::hydrate_dialog(container, user_saved_values.get_object());
+						} else {
+							synfig::error(_("Bad user configuration file for plugin: it should be a JSON object"));
+						}
 					}
 
 					plugin_tab->pack_start(*config_widget, Gtk::PACK_SHRINK);

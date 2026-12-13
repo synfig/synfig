@@ -62,7 +62,7 @@ using namespace JSON;
 /* === P R O C E D U R E S ================================================= */
 
 static void
-fetch_data_in_widget(const Gtk::Widget* w, std::map<std::string, std::string>& data)
+fetch_data_in_widget(const Gtk::Widget* w, JSON::Object& data)
 {
 	if (!w)
 		return;
@@ -71,15 +71,15 @@ fetch_data_in_widget(const Gtk::Widget* w, std::map<std::string, std::string>& d
 		if (GTK_IS_COMBO_BOX_TEXT(w->gobj())) {
 			const Gtk::ComboBoxText* combo = static_cast<const Gtk::ComboBoxText*>(w);
 			if (combo->get_has_entry())
-				data[w->get_name()] = combo->get_entry_text();
+				data[w->get_name()] = combo->get_entry_text().c_str();
 			else
-				data[w->get_name()] = combo->get_active_id();
+				data[w->get_name()] = combo->get_active_id().c_str();
 		} else if (GTK_IS_COMBO_BOX(w->gobj())) {
 			const Gtk::ComboBox* combo = static_cast<const Gtk::ComboBox*>(w);
 			if (combo->get_has_entry())
-				data[w->get_name()] = combo->get_entry_text();
+				data[w->get_name()] = combo->get_entry_text().c_str();
 			else
-				data[w->get_name()] = combo->get_active_id();
+				data[w->get_name()] = combo->get_active_id().c_str();
 		} else if (GTK_IS_SWITCH(w->gobj())) {
 			data[w->get_name()] = std::to_string(static_cast<const Gtk::Switch*>(w)->get_active());
 		// } else if (GTK_IS_RADIO_BUTTON(w->gobj())) {
@@ -91,11 +91,11 @@ fetch_data_in_widget(const Gtk::Widget* w, std::map<std::string, std::string>& d
 		} else if (GTK_IS_FILE_CHOOSER_BUTTON(w->gobj())) {
 			data[w->get_name()] = static_cast<const Gtk::FileChooserButton*>(w)->get_filename();
 		} else if (GTK_IS_COLOR_BUTTON(w->gobj())) {
-			data[w->get_name()] = static_cast<const Gtk::ColorButton*>(w)->get_rgba().to_string();
+			data[w->get_name()] = static_cast<const Gtk::ColorButton*>(w)->get_rgba().to_string().c_str();
 		} else if (GTK_IS_FONT_BUTTON(w->gobj())) {
 			// https://docs.gtk.org/Pango/type_func.FontDescription.from_string.html
 			const auto* font_button = static_cast<const Gtk::FontButton*>(w);
-			data[w->get_name()] = font_button->get_font_name();
+			data[w->get_name()] = font_button->get_font_name().c_str();
 		} else if (GTK_IS_SCALE_BUTTON(w->gobj())) {
 			data[w->get_name()] = std::to_string(static_cast<const Gtk::ScaleButton*>(w)->get_value());
 		} else if (GTK_IS_VOLUME_BUTTON(w->gobj())) {
@@ -107,7 +107,7 @@ fetch_data_in_widget(const Gtk::Widget* w, std::map<std::string, std::string>& d
 		} else if (GTK_IS_SPIN_BUTTON(w->gobj())) {
 			data[w->get_name()] = std::to_string(static_cast<const Gtk::SpinButton*>(w)->get_value());
 		} else if (GTK_IS_ENTRY(w->gobj())) {
-			data[w->get_name()] = static_cast<const Gtk::Entry*>(w)->get_text();
+			data[w->get_name()] = static_cast<const Gtk::Entry*>(w)->get_text().c_str();
 		}
 	}
 	if (GTK_IS_CONTAINER(w->gobj())) {
@@ -116,10 +116,10 @@ fetch_data_in_widget(const Gtk::Widget* w, std::map<std::string, std::string>& d
 	}
 };
 
-std::map<std::string, std::string>
+Object
 JSON::parse_dialog(const Gtk::Widget& dialog_contents)
 {
-	std::map<std::string, std::string> data;
+	Object data;
 	fetch_data_in_widget(&dialog_contents, data);
 	return data;
 }
@@ -177,7 +177,81 @@ JSON::set_widget_value(Gtk::Widget* widget, const std::string& value)
 }
 
 void
-JSON::hydrate_dialog(Gtk::Container* container, const std::map<std::string, std::string>& values)
+JSON::set_widget_value(Gtk::Widget* widget, const JSON::Value& value)
+{
+	if (!widget)
+		return;
+
+	if (GTK_IS_COMBO_BOX_TEXT(widget->gobj())) {
+		auto* combo = static_cast<Gtk::ComboBoxText*>(widget);
+		if (combo->get_has_entry()) {
+			if (auto entry = combo->get_entry()) {
+				entry->set_text(value.get_string());
+			}
+		} else {
+			combo->set_active_id(value.get_string());
+		}
+	} else if (GTK_IS_COMBO_BOX(widget->gobj())) {
+		auto* combo = static_cast<Gtk::ComboBox*>(widget);
+		if (combo->get_has_entry()) {
+			if (auto entry = combo->get_entry()) {
+				entry->set_text(value.get_string());
+				entry->set_editable(true);
+			}
+		} else {
+			combo->set_active_id(value.get_string());
+		}
+	} else if (GTK_IS_SWITCH(widget->gobj())) {
+		static_cast<Gtk::Switch*>(widget)->set_active(value == "1" || value == "true");
+	} else if (GTK_IS_CHECK_BUTTON(widget->gobj())) {
+		static_cast<Gtk::CheckButton*>(widget)->set_active(value == "1" || value == "true");
+	} else if (GTK_IS_TOGGLE_BUTTON(widget->gobj())) {
+		static_cast<Gtk::ToggleButton*>(widget)->set_active(value == "1" || value == "true");
+	} else if (GTK_IS_FILE_CHOOSER_BUTTON(widget->gobj())) {
+		static_cast<Gtk::FileChooserButton*>(widget)->set_filename(value.get_string());
+	} else if (GTK_IS_COLOR_BUTTON(widget->gobj())) {
+		Gdk::RGBA color;
+		color.set(value.get_string());
+		static_cast<Gtk::ColorButton*>(widget)->set_rgba(color);
+	} else if (GTK_IS_FONT_BUTTON(widget->gobj())) {
+		static_cast<Gtk::FontButton*>(widget)->set_font_name(value.get_string());
+	} else if (GTK_IS_SCALE_BUTTON(widget->gobj())) {
+		static_cast<Gtk::ScaleButton*>(widget)->set_value(value.get_number());
+	} else if (GTK_IS_VOLUME_BUTTON(widget->gobj())) {
+		static_cast<Gtk::VolumeButton*>(widget)->set_value(value.get_number());
+	} else if (GTK_IS_SCALE(widget->gobj())) {
+		static_cast<Gtk::Scale*>(widget)->set_value(value.get_number());
+	} else if (GTK_IS_SPIN_BUTTON(widget->gobj())) {
+		static_cast<Gtk::SpinButton*>(widget)->set_value(value.get_number());
+	} else if (GTK_IS_ENTRY(widget->gobj())) {
+		static_cast<Gtk::Entry*>(widget)->set_text(value.get_string());
+	}
+}
+
+// void
+// JSON::hydrate_dialog(Gtk::Container* container, const std::map<std::string, std::string>& values)
+// {
+// 	if (!container)
+// 		return;
+
+// 	// Process all children
+
+// 	std::vector<Gtk::Widget*> children = container->get_children();
+// 	for (Gtk::Widget* child : children) {
+// 		if (!child->get_name().empty()) {
+// 			auto it = values.find(child->get_name());
+// 			if (it != values.end())
+// 				set_widget_value(child, it->second);
+// 		}
+
+// 		// Recursively process child containers
+// 		if (GTK_IS_CONTAINER(child->gobj()))
+// 			hydrate_dialog(static_cast<Gtk::Container*>(child), values);
+// 	}
+// }
+
+void
+JSON::hydrate_dialog(Gtk::Container* container, const Object& values)
 {
 	if (!container)
 		return;
@@ -199,3 +273,4 @@ JSON::hydrate_dialog(Gtk::Container* container, const std::map<std::string, std:
 }
 
 /* === M E T H O D S ======================================================= */
+
