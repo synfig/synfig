@@ -1521,7 +1521,7 @@ StateBrush_Context::event_mouse_up_handler(const Smach::event& x)
 }
 
 Smach::event_result
-StateBrush_Context::event_stop_handler(const Smach::event& x)
+StateBrush_Context::event_stop_handler(const Smach::event& /*x*/)
 {
 	clear_overlay_preview();
 	throw &state_normal;
