@@ -38,7 +38,7 @@ gtkmm3 \
 imagemagick \
 intltool \
 libtool \
-libxml++ \
+libxml++@2 \
 libxml2 \
 libxslt \
 mlt \
