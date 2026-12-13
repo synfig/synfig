@@ -81,10 +81,10 @@ Action::LayerPaint::cleanup_history()
 /* === M E T H O D S ======================================================= */
 
 Action::LayerPaint::PaintStroke::PaintStroke() :
+	brush_(new brushlib::Brush()),
 	prepared(false),
 	applied(false),
 	stroke_index(-1),
-	brush_(new brushlib::Brush()),
 	undo_mode(CHECKPOINTING)
 {
 }

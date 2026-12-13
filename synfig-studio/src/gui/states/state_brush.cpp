@@ -575,8 +575,8 @@ StateBrush_Context::StateBrush_Context(CanvasView* canvas_view) :
 	action(nullptr),
 	selected_brush_button(nullptr),
 	settings(synfigapp::Main::get_selected_input_device()->settings()),
-	eraser_checkbox(_("Eraser")),
-	layer(nullptr)
+	layer(nullptr),
+	eraser_checkbox(_("Eraser"))
 {
 	load_settings();
 	App::dialog_tool_options->present();
