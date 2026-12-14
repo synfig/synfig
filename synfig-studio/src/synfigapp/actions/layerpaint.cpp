@@ -36,6 +36,8 @@
 
 #include "layerpaint.h"
 
+#include <limits>
+
 #include <synfig/rendering/software/surfacesw.h>
 #include <synfigapp/canvasinterface.h>
 #include <synfigapp/localization.h>
@@ -59,6 +61,8 @@ ACTION_SET_VERSION(Action::LayerPaint, "0.0");
 
 /* === G L O B A L S ======================================================= */
 
+static const size_t invalid_index = std::numeric_limits<size_t>::max();
+
 struct StrokeData {
 	Layer_Bitmap::Handle layer;
 	std::vector<Action::LayerPaint::StrokePoint> points;
@@ -81,10 +85,10 @@ Action::LayerPaint::cleanup_history()
 /* === M E T H O D S ======================================================= */
 
 Action::LayerPaint::PaintStroke::PaintStroke() :
+	brush_(new brushlib::Brush()),
 	prepared(false),
 	applied(false),
-	stroke_index(-1),
-	brush_(new brushlib::Brush()),
+	stroke_index(invalid_index),
 	undo_mode(CHECKPOINTING)
 {
 }
@@ -369,7 +373,7 @@ Action::LayerPaint::PaintStroke::undo()
 
 			layer->changed();
 			applied = false;
-			stroke_index = -1;
+			stroke_index = invalid_index;
 			break;
 		}
 
@@ -388,7 +392,7 @@ Action::LayerPaint::PaintStroke::undo()
 			canvas_stroke_history.pop_back();
 
 			// find the most recent checkpoint
-			int checkpoint_idx = -1;
+			size_t checkpoint_idx = invalid_index;
 			for (int i = canvas_stroke_history.size() - 1; i >= 0; --i) {
 				if (canvas_stroke_history[i].layer == layer && canvas_stroke_history[i].checkpoint_surface) {
 					checkpoint_idx = i;
@@ -398,7 +402,7 @@ Action::LayerPaint::PaintStroke::undo()
 
 			Surface starting_surface;
 			int redraw_start = 0;
-			if (checkpoint_idx != -1) {
+			if (checkpoint_idx != invalid_index) {
 				starting_surface = *canvas_stroke_history[checkpoint_idx].checkpoint_surface;
 				redraw_start = checkpoint_idx;
 			} else {
@@ -423,7 +427,7 @@ Action::LayerPaint::PaintStroke::undo()
 			}
 			layer->changed();
 			applied = false;
-			stroke_index = -1;
+			stroke_index = invalid_index;
 			break;
 		}
 	}
