@@ -365,7 +365,7 @@ studio::PluginManager::load_plugin( const std::string &file, const std::string &
 	try
 	{
 		xmlpp::DomParser parser;
-		parser.set_parser_options(XML_PARSE_BIG_LINES | XML_PARSE_NOENT);
+		parser.set_parser_options(XML_PARSE_BIG_LINES);
 		//parser.set_validate();
 		parser.parse_file(file);
 		if ( !parser )
