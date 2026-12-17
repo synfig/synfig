@@ -199,6 +199,7 @@ Action::LayerUpgrade::prepare_upgrade_layer(const synfig::Layer::Handle& layer, 
 
 	new_layer->set_active(layer->active());
 	new_layer->set_exclude_from_rendering(layer->get_exclude_from_rendering());
+	new_layer->set_hit_locked(layer->is_hit_locked());
 
 	// group membership: group_ is synced into the canvas group_db_ when the
 	// layer is inserted (Canvas::insert), so setting it before LayerAdd is enough.
