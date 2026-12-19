@@ -37,6 +37,7 @@
 #include <fcntl.h> // for open(), close(), remove()
 #include <sys/stat.h> // for S_IWRITE
 
+#include <libxml/parser.h>
 #include <libxml++/libxml++.h>
 
 #include "general.h"
@@ -46,7 +47,6 @@
 
 #endif
 
-#include <libxml/parser.h>
 
 /* === U S I N G =========================================================== */
 

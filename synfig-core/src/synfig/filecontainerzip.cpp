@@ -38,6 +38,7 @@
 #include <stdint.h>
 #include <cstddef>
 
+#include <libxml/parser.h>
 #include <libxml++/libxml++.h>
 #include <glib/gstdio.h>
 
@@ -46,7 +47,6 @@
 
 #endif
 
-#include <libxml/parser.h>
 
 /* === U S I N G =========================================================== */
 
