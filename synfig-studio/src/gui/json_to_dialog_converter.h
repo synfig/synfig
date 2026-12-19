@@ -1,9 +1,9 @@
 /* === S Y N F I G ========================================================= */
-/*!	\file dialog_tooloptions.h
-**	\brief Template Header
+/*!	\file gui/json_to_dialog_converter.h
+**	\brief Fetch dialog data as JSON object or fill the dialog control widgets with JSON input
 **
 **	\legal
-**	Copyright (c) 2002-2005 Robert B. Quattlebaum Jr., Adrian Bentley
+**	Copyright (c) 2023-2025 Synfig Contributors
 **
 **	This file is part of Synfig.
 **
@@ -25,14 +25,17 @@
 
 /* === S T A R T =========================================================== */
 
-#ifndef __SYNFIG_STUDIO_DIALOG_TOOLOPTIONS_H
-#define __SYNFIG_STUDIO_DIALOG_TOOLOPTIONS_H
+#ifndef JSON_TO_DIALOG_CONVERTER_H
+#define JSON_TO_DIALOG_CONVERTER_H
 
 /* === H E A D E R S ======================================================= */
 
-#include <gtkmm/box.h>
-#include <gtkmm/label.h>
-#include "docks/dockable.h"
+#include <map>
+#include <string>
+
+#include <gtkmm/widget.h>
+
+#include "json.h"
 
 /* === M A C R O S ========================================================= */
 
@@ -40,24 +43,24 @@
 
 /* === C L A S S E S & S T R U C T S ======================================= */
 
-namespace studio {
+/* === P R O C E D U R E S ================================================= */
 
-class Dialog_ToolOptions : public Dockable
-{
-	Gtk::Label empty_label;
-	Gtk::VBox sub_vbox_;
+namespace JSON {
 
-public:
+/** Return a JSON object with dialog data (key: widget name -> value: widget data) */
+Object parse_dialog(const Gtk::Widget& dialog_contents);
 
-	void clear();
-	void set_widget(Gtk::Widget&);
+/** Set the dialog widget data with a JSON object values (key: widget name -> value: widget data) */
+// void hydrate_dialog(Gtk::Container* container, const std::map<std::string, std::string>& values);
 
-	Dialog_ToolOptions();
-	~Dialog_ToolOptions();
-}; // END of Dialog_ToolOptions
+/** Set the dialog widget data with a JSON object values (key: widget name -> value: widget data) */
+void hydrate_dialog(Gtk::Container* container, const Object& values);
 
-}; // END of namespace studio
+/** Set the control widget data with a string value */
+void set_widget_value(Gtk::Widget* widget, const std::string& value);
 
-/* === E N D =============================================================== */
+/** Set the control widget data with a JSON value */
+void set_widget_value(Gtk::Widget* widget, const Value& value);
+}
 
-#endif
+#endif // JSON_TO_DIALOG_CONVERTER_H
