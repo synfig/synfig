@@ -175,13 +175,16 @@ LayerGroupTree::on_button_press_event(GdkEventButton *event)
 void
 LayerGroupTree::on_selection_changed()
 {
-	layer_group_tree_store_->canvas_interface()->get_selection_manager()->clear_selected_layers();
+	LayerList full_layer_list;
 
 	for (Gtk::TreePath path : tree_selection->get_selected_rows()) {
 		Gtk::TreeRow row = *get_model()->get_iter(path);
 		LayerList layer_list(row[model.all_layers]);
-		layer_group_tree_store_->canvas_interface()->get_selection_manager()->set_selected_layers(layer_list);
+		full_layer_list.merge(layer_list);
 	}
+
+	layer_group_tree_store_->canvas_interface()->get_selection_manager()->clear_selected_layers();
+	layer_group_tree_store_->canvas_interface()->get_selection_manager()->set_selected_layers(full_layer_list);
 }
 
 
