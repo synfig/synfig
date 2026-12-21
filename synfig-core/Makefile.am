@@ -65,7 +65,6 @@ EXTRA_DIST = \
 	COPYING \
 	config/depcomp \
 	m4/synfig.m4 \
-	m4/cxx_macros.m4 \
 	synfig-config.in \
 	doxygen.cfg.in \
 	doxygen.cfg \
