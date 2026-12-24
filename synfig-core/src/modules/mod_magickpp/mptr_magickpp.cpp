@@ -95,7 +95,8 @@ magickpp_mptr::~magickpp_mptr()
 bool
 magickpp_mptr::is_animated()
 {
-	return frame_time_list_.size() > 0;
+	// A zero-duration cycle cannot advance playback. Read it as a still image.
+	return !frame_time_list_.empty() && animation_length_ > synfig::Time::zero();
 }
 
 bool
