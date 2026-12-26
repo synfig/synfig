@@ -20,6 +20,7 @@ TESTS = \
 	test_synfig_node \
 	test_synfig_pen \
 	test_synfig_reference_counter \
+	test_synfig_renddesc \
 	test_synfig_string \
 	test_synfig_surface_etl \
 	test_synfig_valuenode_maprange
@@ -49,6 +50,8 @@ test_synfig_node_SOURCES=node.cpp
 test_synfig_pen_SOURCES=pen.cpp
 
 test_synfig_reference_counter_SOURCES=reference_counter.cpp
+
+test_synfig_renddesc_SOURCES=renddesc.cpp
 
 test_synfig_string_SOURCES=string.cpp
 
