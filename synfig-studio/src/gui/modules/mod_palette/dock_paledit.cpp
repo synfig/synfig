@@ -50,6 +50,7 @@
 #include <gui/localization.h>
 #include <gui/widgets/widget_color.h>
 
+#include <synfig/filesystemnative.h>
 #include <synfig/general.h>
 #include <synfigapp/main.h>
 #include <synfigapp/uimanager.h>
@@ -66,6 +67,8 @@ using namespace studio;
 /* === M A C R O S ========================================================= */
 
 /* === G L O B A L S ======================================================= */
+static constexpr const char* default_palette_filename = "default.spal";
+
 /*
 class studio::PaletteSettings : public synfigapp::Settings
 {
@@ -190,7 +193,18 @@ Dock_PalEdit::Dock_PalEdit():
 	),
 		sigc::mem_fun(
 			*this,
-			&Dock_PalEdit::set_default_palette
+			&Dock_PalEdit::load_default_palette
+		)
+	);
+	action_group->add(Gtk::Action::create_with_icon_name(
+			"palette-save-as-default",
+			"document-save-as",
+			_("Set as default"),
+			_("Save current palette as the default palette")
+		),
+		sigc::mem_fun(
+			*this,
+			&Dock_PalEdit::on_set_as_default_pressed
 		)
 	);
 
@@ -205,6 +219,7 @@ Dock_PalEdit::Dock_PalEdit():
 	"	<toolitem action='palette-save' />"
 	"	<toolitem action='palette-load' />"
 	"	<toolitem action='palette-set-default' />"
+	"	<toolitem action='palette-save-as-default' />"
 	"	</toolbar>"
 	"</ui>"
 	;
@@ -230,7 +245,7 @@ Dock_PalEdit::Dock_PalEdit():
 	add(table);
 	table.set_homogeneous(true);
 
-	set_default_palette();
+	load_default_palette();
 
 	show_all_children();
 }
@@ -341,6 +356,18 @@ Dock_PalEdit::on_open_pressed()
 		break;
 	}
 	refresh();
+}
+
+void
+Dock_PalEdit::on_set_as_default_pressed()
+{
+	synfig::filesystem::Path filename = App::get_config_file(default_palette_filename);
+	try {
+		palette_.save_to_file(filename);
+	} catch (const std::string& err) {
+		synfig::error(err);
+		App::dialog_message_1b("ERROR", err, "details", _("Close"));
+	}
 }
 
 static Gtk::MenuItem*
@@ -644,8 +671,17 @@ Dock_PalEdit::apply_color_to_selected_layer(int i) const
 }
 
 void
-Dock_PalEdit::set_default_palette()
+Dock_PalEdit::load_default_palette()
 {
+	synfig::filesystem::Path custom_path = App::get_config_file(default_palette_filename);
+	try {
+		palette_ = synfig::Palette::load_from_file(custom_path);
+		refresh();
+		return;
+	} catch (...) {
+		// If loading fails (e.g. file does not exist), fall back to the hardcoded palette below
+	}
+
 	int width=12;
 
 	palette_.clear();
@@ -719,6 +755,25 @@ Dock_PalEdit::set_default_palette()
 	}
 	*/
 	refresh();
+}
+
+void
+Dock_PalEdit::restore_default_palette()
+{
+	synfig::filesystem::Path custom_path = App::get_config_file(default_palette_filename);
+	synfig::filesystem::Path backup_path = custom_path;
+	backup_path.concat(".bak");
+
+	int suffix = 1;
+	while (synfig::FileSystemNative::instance()->is_file(backup_path.u8string())) {
+		backup_path = custom_path;
+		backup_path.concat(".bak" + std::to_string(suffix));
+		suffix++;
+	}
+
+	synfig::FileSystemNative::instance()->file_rename(custom_path.u8string(), backup_path.u8string());
+
+	load_default_palette();
 }
 
 int
