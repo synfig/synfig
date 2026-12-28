@@ -66,6 +66,8 @@ using namespace studio;
 /* === M A C R O S ========================================================= */
 
 /* === G L O B A L S ======================================================= */
+static constexpr const char* default_palette_filename = "default.spal";
+
 /*
 class studio::PaletteSettings : public synfigapp::Settings
 {
@@ -194,11 +196,11 @@ Dock_PalEdit::Dock_PalEdit():
 		)
 	);
 	action_group->add(Gtk::Action::create_with_icon_name(
-		"palette-save-as-default",
-		"document-save-as",
-		_("Set as default"),
-		_("Save current palette as the default palette")
-	),
+			"palette-save-as-default",
+			"document-save-as",
+			_("Set as default"),
+			_("Save current palette as the default palette")
+		),
 		sigc::mem_fun(
 			*this,
 			&Dock_PalEdit::on_set_as_default_pressed
@@ -358,7 +360,7 @@ Dock_PalEdit::on_open_pressed()
 void
 Dock_PalEdit::on_set_as_default_pressed()
 {
-	synfig::filesystem::Path filename = App::get_config_file("default.spal");
+	synfig::filesystem::Path filename = App::get_config_file(default_palette_filename);
 	try {
 		palette_.save_to_file(filename);
 	} catch (const std::string& err) {
@@ -634,7 +636,7 @@ Dock_PalEdit::apply_color_to_selected_layer(int i) const
 void
 Dock_PalEdit::load_default_palette()
 {
-	synfig::filesystem::Path custom_path = App::get_config_file("default.spal");
+	synfig::filesystem::Path custom_path = App::get_config_file(default_palette_filename);
 	try {
 		palette_ = synfig::Palette::load_from_file(custom_path);
 		refresh();
@@ -721,7 +723,7 @@ Dock_PalEdit::load_default_palette()
 void
 Dock_PalEdit::restore_default_palette()
 {
-	synfig::filesystem::Path custom_path = App::get_config_file("default.spal");
+	synfig::filesystem::Path custom_path = App::get_config_file(default_palette_filename);
 	synfig::filesystem::Path backup_path = custom_path;
 	backup_path.concat(".bak");
 
