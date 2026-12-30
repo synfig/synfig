@@ -17,6 +17,7 @@ TESTS = \
 	test_synfig_gradient \
 	test_synfig_handle \
 	test_synfig_keyframe \
+	test_synfig_loadcanvas \
 	test_synfig_node \
 	test_synfig_pen \
 	test_synfig_reference_counter \
@@ -43,6 +44,8 @@ test_synfig_gradient_SOURCES=gradient.cpp
 test_synfig_handle_SOURCES=handle.cpp
 
 test_synfig_keyframe_SOURCES=keyframe.cpp
+
+test_synfig_loadcanvas_SOURCES=loadcanvas.cpp
 
 test_synfig_node_SOURCES=node.cpp
 
