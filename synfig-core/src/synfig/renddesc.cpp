@@ -103,7 +103,10 @@ RendDesc::set_w(int x)
 	{
 		int new_h = h_ratio_*x/w_ratio_;
 		if (new_h == 0) new_h = 1; // default to 1 like our GUI Synfig Studio
-		if(FLAGS(flags,PX_ASPECT))
+		// Scale the view box with the size unless the image span is locked:
+		// linked width/height clears PX_ASPECT in the GUI, so without this
+		// the span never followed a linked resize (issue #3442)
+		if(FLAGS(flags,PX_ASPECT) || !FLAGS(flags,IM_SPAN))
 		{
 			br_[1]-=focus[1];
 			br_[1]=h_?br_[1]/h_*new_h:0.0;
@@ -190,7 +193,7 @@ RendDesc::set_h(int y)
 	{
 		int new_w = w_ratio_*y/h_ratio_;
 		if (new_w == 0) new_w = 1; // default to 1 like our GUI Synfig Studio
-		if(FLAGS(flags,PX_ASPECT))
+		if(FLAGS(flags,PX_ASPECT) || !FLAGS(flags,IM_SPAN))
 		{
 			br_[0]-=focus[0];
 			br_[0]=w_?br_[0]/w_*new_w:0.0;
