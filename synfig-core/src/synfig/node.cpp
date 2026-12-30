@@ -169,6 +169,9 @@ Node::Node():
 	time_last_changed_(clock()),
 	deleting_(false)
 {
+	// Ensure the map is created before any static Node (e.g. the root bone), so it is destroyed after them:
+	// the Node destructor needs it.
+	global_node_map();
 }
 
 Node::~Node()
