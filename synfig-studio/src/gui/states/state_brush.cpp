@@ -575,8 +575,8 @@ StateBrush_Context::StateBrush_Context(CanvasView* canvas_view) :
 	action(nullptr),
 	selected_brush_button(nullptr),
 	settings(synfigapp::Main::get_selected_input_device()->settings()),
-	eraser_checkbox(_("Eraser")),
-	layer(nullptr)
+	layer(nullptr),
+	eraser_checkbox(_("Eraser"))
 {
 	load_settings();
 	App::dialog_tool_options->present();
@@ -1117,7 +1117,8 @@ StateBrush_Context::create_image_layer_dialog()
 
 	// Generates next unique image ID
 	auto generate_next_id = [](std::string current_id) {
-		int number = 1, digit_count = 0;
+		int number = 1;
+		size_t digit_count = 0;
 		if (!current_id.empty() && isdigit(current_id.back())) {
 			while (digit_count < current_id.size() && isdigit(current_id[current_id.size() - 1 - digit_count]))
 				digit_count++;
@@ -1126,7 +1127,7 @@ StateBrush_Context::create_image_layer_dialog()
 			number = atoi(number_part.c_str());
 		}
 		number++;
-		const int min_digits = std::min(digit_count, 9);
+		const size_t min_digits = std::min(digit_count, size_t(9));
 		return strprintf("%s%0*d", current_id.c_str(), min_digits, number);
 	};
 
@@ -1521,7 +1522,7 @@ StateBrush_Context::event_mouse_up_handler(const Smach::event& x)
 }
 
 Smach::event_result
-StateBrush_Context::event_stop_handler(const Smach::event& x)
+StateBrush_Context::event_stop_handler(const Smach::event& /*x*/)
 {
 	clear_overlay_preview();
 	throw &state_normal;
