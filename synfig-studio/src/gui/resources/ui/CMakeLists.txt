@@ -5,6 +5,7 @@ set(UI_FILES
 	dialog_canvasdependencies.glade
 	dialog_fixmissingfiles.glade
 	dialog_pasteoptions.glade
+	dialog_canvaspasteoptions.glade
 	dialog_workspaces.glade
 	preview_options.glade
 	shortcuts_window.glade
