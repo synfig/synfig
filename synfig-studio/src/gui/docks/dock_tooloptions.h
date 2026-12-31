@@ -1,0 +1,64 @@
+/* === S Y N F I G ========================================================= */
+/*!	\file dock_tooloptions.h
+**	\brief Header File for ToolOptions Panel
+**
+**	\legal
+**	Copyright (c) 2002-2005 Robert B. Quattlebaum Jr., Adrian Bentley
+**
+**	This file is part of Synfig.
+**
+**	Synfig is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 2 of the License, or
+**	(at your option) any later version.
+**
+**	Synfig is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with Synfig.  If not, see <https://www.gnu.org/licenses/>.
+**	\endlegal
+*/
+/* ========================================================================= */
+
+/* === S T A R T =========================================================== */
+
+#ifndef SYNFIG_STUDIO_DOCK_TOOLOPTIONS_H
+#define SYNFIG_STUDIO_DOCK_TOOLOPTIONS_H
+
+/* === H E A D E R S ======================================================= */
+
+#include <gtkmm/box.h>
+#include <gtkmm/label.h>
+
+#include "docks/dockable.h"
+
+/* === M A C R O S ========================================================= */
+
+/* === T Y P E D E F S ===================================================== */
+
+/* === C L A S S E S & S T R U C T S ======================================= */
+
+namespace studio {
+
+class Dock_ToolOptions : public Dockable
+{
+	Gtk::Label empty_label_;
+	Gtk::VBox sub_vbox_;
+
+public:
+	Dock_ToolOptions();
+	~Dock_ToolOptions();
+
+	void clear();
+	void set_widget(Gtk::Widget& x);
+
+}; // END of Dock_ToolOptions
+
+}; // END of namespace studio
+
+/* === E N D =============================================================== */
+
+#endif
