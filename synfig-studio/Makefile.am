@@ -53,7 +53,6 @@ EXTRA_DIST = \
 	macosxbuild.sh \
 	config/package \
 	config/depcomp \
-	m4/cxx_macros.m4 \
 	ChangeLog.old \
 	org.synfig.SynfigStudio.desktop.in \
 	org.synfig.SynfigStudio.appdata.xml.in \
