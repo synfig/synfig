@@ -47,11 +47,10 @@
 #include "valuenode_animatedfile.h"
 #include "valuenode_const.h"
 
+#include <libxml/parser.h>
 #include <libxml++/libxml++.h>
 
 #endif
-
-#include <libxml/parser.h>
 
 /* === U S I N G =========================================================== */
 

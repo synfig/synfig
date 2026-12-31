@@ -46,6 +46,7 @@
 #include <vector>
 #include <stdexcept>
 
+#include <libxml/parser.h>
 #include <libxml++/libxml++.h>
 #include <sigc++/bind.h>
 
@@ -87,8 +88,6 @@
 #include "canvasfilenaming.h"
 
 #endif
-
-#include <libxml/parser.h>
 
 /* === U S I N G =========================================================== */
 

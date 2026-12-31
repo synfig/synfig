@@ -38,19 +38,22 @@
 #include <config.h>
 #endif
 
+#include "svg_parser.h"
+
 #include <cstring>
 
-#include <synfig/valuenodes/valuenode_bline.h>
+#include <unordered_map>
+
+#include <libxml/parser.h>
+
 #include <synfig/general.h>
 #include <synfig/loadcanvas.h>
 #include <synfig/localization.h>
 #include <synfig/string_helper.h>
-#include <unordered_map>
+#include <synfig/valuenodes/valuenode_bline.h>
 
-#include "svg_parser.h"
 #endif
 
-#include <libxml/parser.h>
 
 /* === U S I N G =========================================================== */
 
