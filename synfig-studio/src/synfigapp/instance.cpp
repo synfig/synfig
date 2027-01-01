@@ -41,7 +41,6 @@
 #include <iostream>
 #include <synfig/context.h>
 #include <synfig/canvasfilenaming.h>
-#include <synfig/loadcanvas.h>
 #include <synfig/savecanvas.h>
 #include <synfig/filecontainerzip.h>
 #include <synfig/filesystem.h>
@@ -249,13 +248,9 @@ Instance::import_external_canvas(Canvas::Handle canvas, std::map<Canvas*, Canvas
 
 			// generate name
 			std::string fname = get_canvas_export_name(sub_canvas);
-			static const char bad_chars[]=" :#@$^&()*";
-			for (std::string::iterator j = fname.begin(); j != fname.end(); ++j)
-				for (const char* k = bad_chars; *k != 0; ++k)
-					if (*j == *k) { *j = '_'; break; }
-			if (fname.empty()) fname = "canvas";
-			if (fname[0]>='0' && fname[0]<='9')
-				fname = "_" + fname;
+			fname = Canvas::make_valid_id(fname, "_");
+			if (fname.empty())
+				fname = "canvas";
 
 			std::string name;
 			bool found = false;
@@ -561,8 +556,11 @@ Instance::save_layer(const synfig::Layer::Handle& layer)
 			ValueBase value = layer_bitmap->get_param("filename");
 			if (value.same_type_as(String())) {
 				String filename = value.get(String());
-				if (save_surface(layer_bitmap->rendering_surface, filename))
+				String full_filename = CanvasFileNaming::make_full_filename(get_canvas()->get_file_name(), filename);
+				if (save_surface(layer_bitmap->rendering_surface, full_filename)) {
+					layer_bitmap->reset_surface_modification_id();
 					return true;
+				}
 				error("Cannot save image: %s", filename.c_str());
 				return false;
 			}

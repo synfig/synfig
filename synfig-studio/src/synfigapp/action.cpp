@@ -49,6 +49,7 @@
 #include "actions/layercopy.h"
 #include "actions/layerfit.h"
 #include "actions/layermakebline.h"
+#include "actions/layerpaint.h"
 #include "actions/layerparamset.h"
 #include "actions/layerparamsetstatic.h"
 #include "actions/layerparamunsetstatic.h"
@@ -60,6 +61,7 @@
 #include "actions/layerduplicate.h"
 #include "actions/layersetdesc.h"
 #include "actions/layersetexcludefromrendering.h"
+#include "actions/layersethitlocked.h"
 #include "actions/layerzdepthrangeset.h"
 #include "actions/layerembed.h"
 #include "actions/layerextract.h"
@@ -191,6 +193,7 @@ Action::Main::Main()
 {
 	book_=new synfigapp::Action::Book();
 
+	ADD_ACTION(Action::LayerPaint);
 	ADD_ACTION(Action::LayerRemove);
 	ADD_ACTION(Action::LayerMove);
 	ADD_ACTION(Action::LayerRaise);
@@ -222,6 +225,8 @@ Action::Main::Main()
 	ADD_ACTION(Action::LayerExtract);
 	ADD_ACTION(Action::LayerSetExcludeFromRenderingOn);
 	ADD_ACTION(Action::LayerSetExcludeFromRenderingOff);
+	ADD_ACTION(Action::LayerSetHitLockedOn);
+	ADD_ACTION(Action::LayerSetHitLockedOff);
 	ADD_ACTION(Action::LayerAddFrame);
 	ADD_ACTION(Action::LayerCopy);
 	ADD_ACTION(Action::LayerResetPose);
@@ -369,6 +374,23 @@ Action::compile_candidate_list(const ParamList& param_list, Category category)
 		else
 		{
 			//synfig::info("Action \"%s\" has unsuitable category",iter->second.name.c_str());
+		}
+	}
+
+	return ret;
+}
+
+Action::CandidateList
+Action::compile_visible_candidate_list(const ParamList& param_list, Category category)
+{
+	Action::CandidateList ret;
+
+	for (const auto& item : book()) {
+		const auto& entry = item.second;
+		if (entry.category & category && !(entry.category & Action::CATEGORY_HIDDEN)) {
+			if (entry.is_candidate(param_list)) {
+				ret.push_back(entry);
+			}
 		}
 	}
 
@@ -650,7 +672,7 @@ void
 Undoable::ref() const noexcept
 {
 	DEBUG_LOG("SYNFIG_DEBUG_ACTION_REFCOUNT",
-		"%s:%d %lx   ref undoable %*s -> %2d\n", __FILE__, __LINE__, uintptr_t(this), (count()*2), "", count()+1);
+		"%s:%d %lx   ref undoable %*s -> %2d\n", __FILE__, __LINE__, uintptr_t(this), (use_count()*2), "", use_count()+1);
 
 	Base::ref();
 }
@@ -659,7 +681,7 @@ void
 Undoable::unref()const
 {
 	DEBUG_LOG("SYNFIG_DEBUG_ACTION_REFCOUNT",
-		"%s:%d %lx unref undoable %*s%2d <-\n", __FILE__, __LINE__, uintptr_t(this), ((count()-1)*2), "", count()-1);
+		"%s:%d %lx unref undoable %*s%2d <-\n", __FILE__, __LINE__, uintptr_t(this), ((use_count()-1)*2), "", use_count()-1);
 
 	Base::unref();
 }

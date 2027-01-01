@@ -75,9 +75,9 @@
 #include <gui/workarea.h>
 
 #include <pangomm.h>
-#include <sstream>
 #include <string>
 
+#include <synfig/layers/layer_switch.h>
 #include <synfig/rendering/renderer.h>
 #include <synfig/valuenodes/valuenode_animated.h>
 
@@ -297,11 +297,6 @@ class studio::CanvasViewSelectionManager : public SelectionManager
 public:
 	CanvasViewSelectionManager(CanvasView *view): view(view) { }
 
-private:
-	void _set_selected_layer(const Layer::Handle &layer)
-		{ view->layer_tree->select_layer(layer); }
-
-public:
 	//! Returns the number of layers selected.
 	virtual int get_selected_layer_count()const
 		{ return get_selected_layers().size(); }
@@ -626,7 +621,7 @@ CanvasView::CanvasView(etl::loose_handle<studio::Instance> instance,etl::handle<
 	canvas_interface()->signal_layer_param_changed().connect(
 		sigc::hide(sigc::hide( SLOT_EVENT(EVENT_REFRESH_DUCKS))));
 	canvas_interface()->signal_keyframe_properties().connect(
-		sigc::mem_fun(*this,&CanvasView::show_keyframe_dialog));
+		sigc::mem_fun(*this, &CanvasView::show_dialog_for_selected_keyframe));
 
 	//MUCH TIME STUFF TAKES PLACE IN HERE
 	refresh_rend_desc();
@@ -787,13 +782,12 @@ void CanvasView::set_jack_enabled(bool value)
 }
 #endif
 
-std::list<int>&
+const std::vector<int>&
 CanvasView::get_pixel_sizes()
 {
 	// prime factors of 64 is 2, 2, 2, 2, 2, 2 - see TILE_SIZE in synfig-core/trunk/src/synfig/target_tile.h
 	// also see available low-res renderer engines in rendering::Renderer::initialize_renderers()
-	static int pixel_size_array[] = {2, 4, 8, 16};
-	static std::list<int> pixel_sizes(pixel_size_array, pixel_size_array + sizeof(pixel_size_array)/sizeof(int));
+	static const std::vector<int> pixel_sizes {2, 4, 8, 16};
 	return pixel_sizes;
 }
 
@@ -1630,6 +1624,8 @@ CanvasView::popup_layer_menu(Layer::Handle layer)
 		return;
 
 	Gtk::Menu* menu(&parammenu);
+	if (!menu->get_attach_widget())
+		menu->attach_to_widget(*this);
 	std::vector<Widget*> children = menu->get_children();
 	for(std::vector<Widget*>::iterator i = children.begin(); i != children.end(); ++i)
 		menu->remove(**i);
@@ -1682,6 +1678,8 @@ CanvasView::popup_main_menu()
 	{
 		//menu->set_accel_group(App::ui_manager()->get_accel_group());
 		//menu->accelerate(*this);
+		if (!menu->get_attach_widget())
+			menu->attach_to_widget(*this);
 		menu->popup(0,gtk_get_current_event_time());
 	}
 }
@@ -1915,6 +1913,8 @@ CanvasView::popup_param_menu(ValueDesc value_desc, float location, bool bezier)
 	for(std::vector<Widget*>::iterator i = children.begin(); i != children.end(); ++i)
 		parammenu.remove(**i);
 	get_instance()->make_param_menu(&parammenu,get_canvas(),value_desc,location,bezier);
+	if (!parammenu.get_attach_widget())
+		parammenu.attach_to_widget(*this);
 	parammenu.popup(3,gtk_get_current_event_time());
 }
 
@@ -2227,10 +2227,11 @@ CanvasView::decrease_low_res_pixel_size()
 	if(changing_resolution_)
 		return;
 	changing_resolution_=true;
-	std::list<int> sizes = CanvasView::get_pixel_sizes();
-	int pixel_size = work_area->get_low_res_pixel_size();
-	for (std::list<int>::iterator iter = sizes.begin(); iter != sizes.end(); ++iter)
-		if (*iter == pixel_size) {
+
+	const std::vector<int>& sizes = CanvasView::get_pixel_sizes();
+	const int current_pixel_size = work_area->get_low_res_pixel_size();
+	for (auto iter = sizes.begin(); iter != sizes.end(); ++iter)
+		if (*iter == current_pixel_size) {
 			if (iter == sizes.begin()) {
 				// we already have the smallest low-res pixels possible - turn off low-res instead
 				work_area->set_low_resolution_flag(false);
@@ -2257,8 +2258,7 @@ CanvasView::increase_low_res_pixel_size()
 	if(changing_resolution_)
 		return;
 	changing_resolution_=true;
-	std::list<int> sizes = CanvasView::get_pixel_sizes();
-	int pixel_size = work_area->get_low_res_pixel_size();
+
 	if (!work_area->get_low_resolution_flag())
 	{
 		// We were using "hi res" so change it to low res.
@@ -2272,8 +2272,10 @@ CanvasView::increase_low_res_pixel_size()
 		return;
 	}
 
-	for (std::list<int>::iterator iter = sizes.begin(); iter != sizes.end(); ++iter)
-		if (*iter == pixel_size) {
+	const std::vector<int>& sizes = CanvasView::get_pixel_sizes();
+	const int current_pixel_size = work_area->get_low_res_pixel_size();
+	for (auto iter = sizes.begin(); iter != sizes.end(); ++iter)
+		if (*iter == current_pixel_size) {
 			if (++iter != sizes.end()) {
 				Glib::RefPtr<Gtk::Action> action = action_group->get_action(synfig::strprintf("lowres-pixel-%d", *iter));
 				assert(action);
@@ -2643,6 +2645,9 @@ CanvasView::on_waypoint_clicked_canvasview(ValueDesc value_desc,
 	case 2:
 	{
 		Gtk::Menu* waypoint_menu(manage(new Gtk::Menu()));
+		if (!waypoint_menu)
+			break;
+		waypoint_menu->attach_to_widget(*this);
 		waypoint_menu->signal_hide().connect(sigc::bind(sigc::ptr_fun(&delete_widget), waypoint_menu));
 
 		Gtk::Menu* interp_menu_in(manage(new Gtk::Menu()));
@@ -2955,7 +2960,7 @@ CanvasView::on_keyframe_remove_pressed()
 }
 
 void
-CanvasView::show_keyframe_dialog()
+CanvasView::show_dialog_for_selected_keyframe()
 {
 	Glib::RefPtr<Gtk::TreeSelection> selection(keyframe_tree->get_selection());
 	if(selection->get_selected())
@@ -2970,7 +2975,7 @@ CanvasView::show_keyframe_dialog()
 }
 
 void
-CanvasView::on_keyframe_toggle()
+CanvasView::toggle_selected_keyframe()
 {
 	Glib::RefPtr<Gtk::TreeSelection> selection(keyframe_tree->get_selection());
 	if(selection->get_selected())
@@ -2994,7 +2999,7 @@ CanvasView::on_keyframe_toggle()
 }
 
 void
-CanvasView::on_keyframe_description_set()
+CanvasView::set_description_for_selected_keyframe()
 {
 	Glib::RefPtr<Gtk::TreeSelection> selection(keyframe_tree->get_selection());
 	if(selection->get_selected())

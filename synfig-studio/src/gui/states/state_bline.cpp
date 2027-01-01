@@ -280,6 +280,23 @@ public:
 
 	void toggle_layer_creation();
 
+	class EgressAvoider
+	{
+	public:
+		explicit EgressAvoider(bool& egress_on_selection_change)
+			: egress_on_selection_change_(egress_on_selection_change)
+		{
+			previous_value = egress_on_selection_change;
+			egress_on_selection_change_ = false;
+		}
+		virtual ~EgressAvoider()
+		{
+			egress_on_selection_change_ = previous_value;
+		}
+	private:
+		bool& egress_on_selection_change_;
+		bool previous_value;
+	};
 };	// END of class StateBLine_Context
 
 /* === P R O C E D U R E S ================================================= */
@@ -458,6 +475,9 @@ StateBLine_Context::StateBLine_Context(CanvasView* canvas_view):
 	opacity_hscl(Gtk::Adjustment::create(1.0, 0.0, 1.0, 0.01, 0.1))
 {
 	egress_on_selection_change=true;
+
+	if (canvas_view)
+		menu.attach_to_widget(*canvas_view);
 
 	// Toolbox widgets
 	title_label.set_label(_("Spline Tool"));
@@ -739,13 +759,10 @@ StateBLine_Context::run_()
 			BLinePoint bline_point((*iter)->get_value().get(BLinePoint()));
 			Point new_vertex(transform.unperform(bline_point.get_vertex()));
 
-			bline_point.set_tangent1(
+			bline_point.set_tangents(
 				transform.unperform(
 					bline_point.get_tangent1()+bline_point.get_vertex()
-				) -new_vertex
-			);
-
-			bline_point.set_tangent2(
+				) -new_vertex,
 				transform.unperform(
 					bline_point.get_tangent2()+bline_point.get_vertex()
 				) -new_vertex
@@ -803,6 +820,8 @@ StateBLine_Context::run_()
 		ValueBase blend_param_value(get_blend());
 		blend_param_value.set_static(true);
 
+		EgressAvoider egress_guard(egress_on_selection_change);
+
 		///////////////////////////////////////////////////////////////////////////
 		//   C U R V E   G R A D I E N T
 		///////////////////////////////////////////////////////////////////////////
@@ -811,9 +830,7 @@ StateBLine_Context::run_()
 		{
 			synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-			egress_on_selection_change=false;
 			Layer::Handle layer(get_canvas_interface()->add_layer_to("curve_gradient",canvas,depth));
-			egress_on_selection_change=true;
 			if (!layer)
 			{
 				group.cancel();
@@ -881,9 +898,7 @@ StateBLine_Context::run_()
 		{
 			synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-			egress_on_selection_change=false;
 			Layer::Handle layer(get_canvas_interface()->add_layer_to("plant",canvas,depth));
-			egress_on_selection_change=true;
 			if (!layer)
 			{
 				group.cancel();
@@ -951,9 +966,7 @@ StateBLine_Context::run_()
 		{
 			synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-			egress_on_selection_change=false;
 			Layer::Handle layer(get_canvas_interface()->add_layer_to("region",canvas,depth));
-			egress_on_selection_change=true;
 			if (!layer)
 			{
 				group.cancel();
@@ -1029,9 +1042,7 @@ StateBLine_Context::run_()
 		{
 			synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-			egress_on_selection_change=false;
 			Layer::Handle layer(get_canvas_interface()->add_layer_to("outline",canvas,depth));
-			egress_on_selection_change=true;
 			if (!layer)
 			{
 				group.cancel();
@@ -1108,9 +1119,7 @@ StateBLine_Context::run_()
 		{
 			synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-			egress_on_selection_change=false;
 			Layer::Handle layer(get_canvas_interface()->add_layer_to("advanced_outline",canvas,depth));
-			egress_on_selection_change=true;
 			if (!layer)
 			{
 				group.cancel();
@@ -1179,10 +1188,8 @@ StateBLine_Context::run_()
 			}
 		}
 
-		egress_on_selection_change=false;
 		get_canvas_interface()->get_selection_manager()->clear_selected_layers();
 		get_canvas_interface()->get_selection_manager()->set_selected_layers(layer_selection);
-		egress_on_selection_change=true;
 
 	} while(0);
 
@@ -1546,12 +1553,10 @@ StateBLine_Context::on_tangent2_change(const studio::Duck& duck, WorkArea::Duck:
 		bline_point.set_tangent2(duck.get_point());
 	} else
 	if (split_angle && !split_radius) {
-		bline_point.set_tangent1(Vector(duck.get_point().mag(), bline_point.get_tangent1().angle()));
-		bline_point.set_tangent2(duck.get_point());
+		bline_point.set_tangents(Vector(duck.get_point().mag(), bline_point.get_tangent1().angle()), duck.get_point());
 	} else
 	if (!split_angle && split_radius) {
-		bline_point.set_tangent1(Vector(bline_point.get_tangent1().mag(), duck.get_point().angle()));
-		bline_point.set_tangent2(duck.get_point());
+		bline_point.set_tangents(Vector(bline_point.get_tangent1().mag(), duck.get_point().angle()), duck.get_point());
 	} else
 	if (!split_angle && !split_radius) {
 		bline_point.set_tangent1(duck.get_point());

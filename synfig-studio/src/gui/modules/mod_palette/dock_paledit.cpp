@@ -33,18 +33,19 @@
 #ifdef HAVE_CONFIG_H
 #	include <config.h>
 #endif
-
 #include "dock_paledit.h"
 
 #include <errno.h>
 #include <sys/stat.h>
 
+#include <gtkmm/messagedialog.h>
 #include <gtkmm/image.h>
 #include <gtkmm/imagemenuitem.h>
 #include <gtkmm/menu.h>
 #include <gtkmm/stylecontext.h>
 
 #include <gui/app.h>
+#include <gui/canvasview.h>
 #include <gui/dialogs/dialog_color.h>
 #include <gui/localization.h>
 #include <gui/widgets/widget_color.h>
@@ -356,6 +357,8 @@ void
 Dock_PalEdit::show_menu(int i)
 {
 	Gtk::Menu* menu(manage(new Gtk::Menu()));
+	menu->attach_to_widget(*this);
+
 	menu->signal_hide().connect(sigc::bind(sigc::ptr_fun(&delete_widget), menu));
 
 	Gtk::MenuItem *item = image_menu_item("type_color_icon", _("_Color"), true);
@@ -380,12 +383,35 @@ Dock_PalEdit::show_menu(int i)
 			i ));
 	menu->append(*item);
 
-	menu->popup(3,gtk_get_current_event_time());
+	item = image_menu_item("type_color_icon", _("Apply to selected layer"), true);
+	item->signal_activate().connect(
+		sigc::bind(
+			sigc::mem_fun(*this, &studio::Dock_PalEdit::apply_color_to_selected_layer),
+			i ));
+	menu->append(*item);
+
+	item = Gtk::manage(new Gtk::MenuItem(_("Rename"), true));
+	item->signal_activate().connect(
+		sigc::bind(
+			sigc::mem_fun(*this, &studio::Dock_PalEdit::rename_color),
+			i ));
+	item->show_all();
+	menu->append(*item);
+
+#if GTK_CHECK_VERSION(3, 22, 0)
+	menu->popup_at_pointer(nullptr);
+#else
+	menu->popup(3, gtk_get_current_event_time());
+#endif
 }
 
 int
 Dock_PalEdit::add_color(const synfig::Color& x)
 {
+	// Check for duplicate color addition to trigger confirmation dialog
+	if (palette_.is_color_present(x) && !confirm_duplicate_color_addition())
+		return -1;
+
 	palette_.push_back(x);
 	signal_changed()();
 	refresh();
@@ -428,8 +454,11 @@ Dock_PalEdit::add_from_clipboard()
 		col.set_hex(hexcolor);
 		col.set_a(1.0f);
 
-		palette_.push_back(col);
+		// Check for duplicate color addition to trigger confirmation dialog
+		if (palette_.is_color_present(col) && !confirm_duplicate_color_addition())
+			return;
 
+		palette_.push_back(col);
 		signal_changed()();
 		refresh();
 	}
@@ -450,6 +479,10 @@ Dock_PalEdit::copy_color(int i)
 void
 Dock_PalEdit::set_color(synfig::Color x, int i)
 {
+	// Check for duplicate color addition to trigger confirmation dialog
+	if (palette_.is_color_present(x) && !confirm_duplicate_color_addition())
+		return;
+
 	palette_[i].color=x;
 	signal_changed()();
 	refresh();
@@ -487,6 +520,8 @@ Dock_PalEdit::refresh()
 		Widget_Color* widget_color(manage(new Widget_Color()));
 		widget_color->set_value(get_color(i));
 		widget_color->set_size_request(12,12);
+		if (!palette_[i].name.empty())
+			widget_color->set_tooltip_text(strprintf(_("%s"), palette_[i].name.c_str()));
 		widget_color->signal_activate().connect(
 			sigc::bind(
 				sigc::mem_fun(*this,&studio::Dock_PalEdit::select_fill_color),
@@ -528,6 +563,30 @@ Dock_PalEdit::edit_color(int i)
 }
 
 void
+Dock_PalEdit::rename_color(int i)
+{
+	String new_name = palette_[i].name;
+	while (open_dialog_rename_color(i, new_name))
+	{
+		new_name = trim(new_name);
+
+		// Check if name already exists
+		if (new_name.empty() || !palette_.is_color_present(new_name)) {
+			palette_[i].name = new_name;
+			refresh();
+			return;
+		}
+
+		App::dialog_message_1b("ERROR",
+							   _("Color name already exists"),
+							   strprintf(_("The color name '%s' already exists in this palette.\n"
+										   "Please choose another name."),
+										 new_name.c_str()),
+							   _("OK"));
+	}
+}
+
+void
 Dock_PalEdit::select_fill_color(int i)
 {
 	synfigapp::Main::set_fill_color(get_color(i));
@@ -537,6 +596,51 @@ void
 Dock_PalEdit::select_outline_color(int i)
 {
 	synfigapp::Main::set_outline_color(get_color(i));
+}
+
+void
+Dock_PalEdit::apply_color_to_selected_layer(int i) const
+{
+	Color color = get_color(i);
+
+	CanvasView::Handle canvas_view = App::get_selected_canvas_view();
+	if (!canvas_view)
+		return;
+	etl::handle<Instance> instance = canvas_view->get_instance();
+	if (!instance)
+		return;
+
+	// Get ALL selected layers
+	synfigapp::SelectionManager::LayerList layers = canvas_view->get_selection_manager()->get_selected_layers();
+	if (layers.empty())
+		return;
+
+	synfigapp::Action::PassiveGrouper group(instance.get(), _("Apply palette color"));
+
+	for (const synfig::Layer::Handle& layer : layers) {
+		if (!layer)
+			continue;
+
+		synfig::ValueBase color_param = layer->get_param("color");
+		if (color_param.get_type() == type_nil)
+			continue;
+
+		synfig::Canvas::Handle canvas = layer->get_canvas();
+		synfigapp::Action::Handle action = synfigapp::Action::create("LayerParamSet");
+		if (!action)
+			continue;
+
+		action->set_param("canvas", canvas);
+		action->set_param("canvas_interface", canvas_view->canvas_interface());
+		action->set_param("layer", layer);
+		action->set_param("param", std::string("color"));
+		action->set_param("new_value", synfig::ValueBase(color));
+
+		if (!action->is_ready())
+			continue;
+
+		instance->perform_action(action);
+	}
 }
 
 void
@@ -621,4 +725,107 @@ int
 Dock_PalEdit::size()const
 {
 	return palette_.size();
+}
+
+bool
+Dock_PalEdit::confirm_duplicate_color_addition() const
+{
+	return App::get_ui_interface()->confirmation(
+			_("The color already exists in the palette."),
+			_("Do you want to add the color again"),
+			_("Add"),
+			_("Cancel")
+		) == synfigapp::UIInterface::RESPONSE_OK;
+}
+
+bool
+Dock_PalEdit::open_dialog_rename_color(int i, String& new_name)
+{
+	const synfig::Color& color = palette_[i].color;
+	const synfig::String& current_name = palette_[i].name;
+
+	Gtk::MessageDialog dialog(
+		*App::main_window,
+		_("Set Palette Color Name"),
+		false,
+		Gtk::MESSAGE_QUESTION,
+		Gtk::BUTTONS_NONE,
+		true
+		);
+
+	Gtk::Grid* grid = manage (new Gtk::Grid());
+	dialog.get_content_area()->pack_start(*grid);
+	dialog.add_button(_("Cancel"), Gtk::RESPONSE_CANCEL);
+	Gtk::Button* rename_button = dialog.add_button(_("Rename"), Gtk::RESPONSE_OK);
+
+	dialog.set_default_response(Gtk::RESPONSE_OK);
+
+
+	const int DIALOG_ENTRY_MARGIN = 18;
+	const int GRID_COL_SPACING = 6;
+
+	Gtk::Label* label = manage (new Gtk::Label(_("New color name")));
+	// label->set_margin_start(DIALOG_ENTRY_MARGIN);
+
+	Gtk::Label* error_label = manage (new Gtk::Label());
+	error_label->get_style_context()->add_class("error");
+	error_label->set_line_wrap_mode(Pango::WRAP_WORD);
+	error_label->set_line_wrap();
+
+	Gtk::Entry* entry = manage(new Gtk::Entry());
+	entry->set_text(current_name);
+	std::string tooltip;
+	if (current_name.empty())
+		tooltip = _("This color is currently unnamed");
+	else
+		tooltip = strprintf(_("Current color name: %s"), current_name.c_str());
+	entry->set_tooltip_text(tooltip);
+	entry->set_placeholder_text(current_name);
+	// entry->set_margin_end(DIALOG_ENTRY_MARGIN);
+	entry->set_activates_default(true);
+	entry->set_hexpand(TRUE);
+	entry->set_halign(Gtk::ALIGN_FILL);
+
+	Widget_Color* widget_color = Gtk::manage(new Widget_Color());
+	widget_color->set_value(color);
+	widget_color->set_size_request(18, -1);
+
+	grid->set_margin_start(DIALOG_ENTRY_MARGIN);
+	grid->set_margin_end(DIALOG_ENTRY_MARGIN);
+	grid->set_column_spacing(6);
+	grid->attach(*widget_color, 0, 0, 1, 1);
+	grid->attach(*label, 1, 0, 1, 1);
+	grid->attach(*entry, 2, 0, 1, 1);
+	grid->attach(*error_label, 0, 1, 3, 1);
+
+	grid->show_all();
+
+	std::function<void()> validate_entry = sigc::track_obj([&]() {
+		const String proposed_name = synfig::trim(entry->get_text());
+		bool enable_ok = true;
+		String error_text;
+
+		if (proposed_name == current_name) {
+			enable_ok = false;
+		} else if (!proposed_name.empty() && palette_.is_color_present(proposed_name)) {
+			enable_ok = false;
+			error_text = _("Color name already exists.");
+		}
+		rename_button->set_sensitive(enable_ok);
+		error_label->set_text(error_text);
+	}, dialog);
+
+	entry->signal_changed().connect(validate_entry);
+	entry->signal_activate().connect(sigc::bind(sigc::mem_fun(dialog, &Gtk::Dialog::response), Gtk::RESPONSE_OK));
+
+	validate_entry();
+
+	dialog.show();
+
+	if (dialog.run() != Gtk::RESPONSE_OK)
+		return false;
+
+	new_name = entry->get_text();
+
+	return true;
 }

@@ -134,6 +134,13 @@ std::ostream& operator<<(std::ostream& os, std::nullptr_t)
 	} \
 }
 
+#define ASSERT_VECTOR_APPROX_EQUAL(expected, value) {\
+	if (!synfig::approximate_equal_lp(expected[0], value[0]) || \
+		!synfig::approximate_equal_lp(expected[1], value[1])) { \
+		ERROR_MESSAGE_TWO_VALUES(expected, value) \
+	} \
+}
+
 #define ASSERT_VECTOR_APPROX_EQUAL_MICRO(expected, value) {\
 	if (std::isnan(value[0]) != std::isnan(expected[0]) || std::isnan(value[1]) != std::isnan(expected[1]) \
 		|| std::abs(expected[0] - value[0]) > 2e-6 || std::abs(expected[1] - value[1]) > 2e-6) { \
@@ -222,8 +229,20 @@ std::ostream& operator<<(std::ostream& os, std::nullptr_t)
 	} catch (std::exception& exc) { \
 	    error_msg = "<Unexpected std::exception thrown>: "; \
 	    error_msg += exc.what(); \
+	} catch (synfigapp::Action::Error& exc) { \
+		error_msg = "<Unexpected synfigapp::Action::Error thrown>: "; \
+		error_msg += exc.get_desc().c_str(); \
+	} catch (int exc) { \
+		error_msg = "<Unexpected int exception thrown>: "; \
+		error_msg += std::to_string(exc); \
+	} catch (const std::string& exc) { \
+		error_msg = "<Unexpected std::string exception thrown>: "; \
+		error_msg += exc.c_str(); \
+	} catch (const char* exc) { \
+		error_msg = "<Unexpected const char* exception thrown>: "; \
+		error_msg += exc == nullptr ? ">null<" : exc; \
 	} catch (...) { \
-	    error_msg = "<Unexpected and unknown exception thrown>"; \
+		error_msg = "<Unexpected and unknown exception thrown>"; \
 	} \
 \
 	if (!error_msg.empty()) { \

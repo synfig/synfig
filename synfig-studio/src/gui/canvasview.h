@@ -329,8 +329,6 @@ private:
 	//!Keyframe list slider
 	Widget_Keyframe_List *widget_kf_list;
 
-	std::list<sigc::connection> duck_changed_connections;
-
 	//! Menu members
 	Gtk::Menu parammenu;
 
@@ -617,9 +615,9 @@ public:
 
 	void add_layer(synfig::String x);
 
-	void show_keyframe_dialog();
-	void on_keyframe_toggle();
-	void on_keyframe_description_set();
+	void show_dialog_for_selected_keyframe();
+	void toggle_selected_keyframe();
+	void set_description_for_selected_keyframe();
 
 	void import_file();
 	void import_sequence();
@@ -689,7 +687,7 @@ protected:
 	*/
 public:
 	static studio::CanvasView::Handle create(etl::loose_handle<Instance> instance, synfig::Canvas::Handle canvas);
-	static std::list<int>& get_pixel_sizes();
+	static const std::vector<int>& get_pixel_sizes();
 
 private:
 	#ifdef WITH_JACK

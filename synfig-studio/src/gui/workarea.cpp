@@ -53,6 +53,7 @@
 #include <gui/workarearenderer/renderer_bbox.h>
 #include <gui/workarearenderer/renderer_bonedeformarea.h>
 #include <gui/workarearenderer/renderer_bonesetup.h>
+#include <gui/workarearenderer/renderer_brush_overlay.h>
 #include <gui/workarearenderer/renderer_canvas.h>
 #include <gui/workarearenderer/renderer_dragbox.h>
 #include <gui/workarearenderer/renderer_ducks.h>
@@ -77,6 +78,8 @@ using namespace studio;
 #define THUMB_SIZE 128
 
 /* === G L O B A L S ======================================================= */
+
+constexpr Real zoom_factor = 1.25;
 
 /* === C L A S S E S ======================================================= */
 
@@ -166,10 +169,12 @@ WorkArea::WorkArea(etl::loose_handle<synfigapp::CanvasInterface> canvas_interfac
 	onion_skins[1] = 0;
 
 	renderer_canvas = new Renderer_Canvas();
+	renderer_brush_overlay = new Renderer_BrushOverlay();
 	insert_renderer(new Renderer_Background,   0);
 	insert_renderer(renderer_canvas,          10);
 	insert_renderer(new Renderer_Grid,       100);
 	insert_renderer(new Renderer_Guides,     200);
+	insert_renderer(renderer_brush_overlay,  250);
 	insert_renderer(new Renderer_BoneDeformArea, 299);
 	insert_renderer(new Renderer_Ducks,      300);
 	insert_renderer(new Renderer_BBox,       399);
@@ -1353,8 +1358,9 @@ WorkArea::on_drawing_area_event(GdkEvent *event)
 				return true;
 			}
 
-			if(guide_highlighted){
+			if (guide_highlighted) {
 				Gtk::Menu* guide_menu(manage(new Gtk::Menu()));
+				guide_menu->attach_to_widget(*this);
 				guide_menu->signal_hide().connect(sigc::bind(sigc::ptr_fun(&delete_widget), guide_menu));
 				Gtk::MenuItem *item = manage(new Gtk::MenuItem(_("_Edit Guide")));
 				item->set_use_underline(true);
@@ -1369,7 +1375,11 @@ WorkArea::on_drawing_area_event(GdkEvent *event)
 					get_guide_list().erase(this->curr_guide);
 				}, *this));
 				guide_menu->append(*item);
+#if GTK_CHECK_VERSION(3,22,0)
+				guide_menu->popup_at_pointer(event);
+#else
 				guide_menu->popup(3, gtk_get_current_event_time());
+#endif
 				guide_dialog.set_current_guide(curr_guide);
 				return true;
 			}
@@ -1650,33 +1660,18 @@ WorkArea::on_drawing_area_event(GdkEvent *event)
 			// The zoom is performed while preserving the pointer
 			// position as a fixed point (similarly to Xara Xtreme and
 			// Inkscape).
-
-			// The strategy used below is to scroll to the updated
-			// position, then zoom. This is easy to implement within
-			// the present architecture, but has the disadvantage of
-			// triggering multiple visible refreshes. Note: 1.25 is
-			// the hard wired ratio in zoom_in()/zoom_out(). The
-			// variable "drift" compensates additional inaccuracies in
-			// the zoom. There is also an additional minus sign for
-			// the inverted y coordinates.
-
-			// FIXME: One might want to figure out where in the code
-			// this empirical drift is been introduced.
-
-			const synfig::Point scroll_point(get_scrollx_adjustment()->get_value(),get_scrolly_adjustment()->get_value());
-			const double drift = 0.052;
-
+			
+			const synfig::Point realcenter = (window_tl + window_br) / 2.0;
+			const synfig::Vector offset = mouse_pos - realcenter;
 			switch(event->scroll.direction) {
 			case GDK_SCROLL_UP:
 			case GDK_SCROLL_RIGHT:
-				get_scrollx_adjustment()->set_value(scroll_point[0]+(mouse_pos[0]-scroll_point[0])*(1.25-(1+drift)));
-				get_scrolly_adjustment()->set_value(scroll_point[1]-(mouse_pos[1]+scroll_point[1])*(1.25-(1+drift)));
+				set_focus_point(get_focus_point() - offset * (1.0 - 1.0 / zoom_factor));
 				zoom_in();
 				break;
 			case GDK_SCROLL_DOWN:
 			case GDK_SCROLL_LEFT:
-				get_scrollx_adjustment()->set_value(scroll_point[0]+(mouse_pos[0]-scroll_point[0])*(1/1.25-(1+drift)));
-				get_scrolly_adjustment()->set_value(scroll_point[1]-(mouse_pos[1]+scroll_point[1])*(1/1.25-(1+drift)));
+				set_focus_point(get_focus_point() + offset * (zoom_factor - 1.0));
 				zoom_out();
 				break;
 			default:
@@ -2080,13 +2075,13 @@ WorkArea::queue_scroll()
 void
 studio::WorkArea::zoom_in()
 {
-	set_zoom(zoom*1.25);
+	set_zoom(zoom*zoom_factor);
 }
 
 void
 studio::WorkArea::zoom_out()
 {
-	set_zoom(zoom/1.25);
+	set_zoom(zoom/zoom_factor);
 }
 
 void

@@ -1,10 +1,10 @@
 /* === S Y N F I G ========================================================= */
-/*!	\file dialogs/dialog_soundselect.h
-**	\brief Sound Select Header
+/*!	\file cellrenderer_icontoggle.h
+**	\brief A CellRendererToggle with custom pixbufs for checkbox state
 **
 **	\legal
 **	Copyright (c) 2002-2005 Robert B. Quattlebaum Jr., Adrian Bentley
-**	Copyright (c) 2008 David Roden
+**                2022      Synfig contributors
 **
 **	This file is part of Synfig.
 **
@@ -26,17 +26,15 @@
 
 /* === S T A R T =========================================================== */
 
-#ifndef __SYNFIG_DIALOG_SOUNDSELECT_H
-#define __SYNFIG_DIALOG_SOUNDSELECT_H
+#ifndef SYNFIG_STUDIO_CELLRENDERER_ICONTOGGLE_H
+#define SYNFIG_STUDIO_CELLRENDERER_ICONTOGGLE_H
 
 /* === H E A D E R S ======================================================= */
 
-#include <gtkmm/dialog.h>
+#include <glibmm/property.h>
+#include <glibmm/propertyproxy.h>
 
-#include <gui/widgets/widget_filename.h>
-#include <gui/widgets/widget_time.h>
-
-#include <synfigapp/canvasinterface.h>
+#include <gtkmm/cellrenderertoggle.h>
 
 /* === M A C R O S ========================================================= */
 
@@ -46,46 +44,34 @@
 
 namespace studio {
 
-struct AudioBaseInfo
+class CellRenderer_IconToggle : public Gtk::CellRendererToggle
 {
-	std::string		file;
-	synfig::Time		offset;
-};
-
-class Dialog_SoundSelect : public Gtk::Dialog
-{
-	Widget_Filename		soundfile;
-	Widget_Time			offset;
-	Gtk::Button			*okbutton;
-
-	etl::handle<synfigapp::CanvasInterface> canvas_interface;
-
-	sigc::signal<void,const std::string &>	signal_file_changed_;
-	sigc::signal<void,const synfig::Time &>	signal_offset_changed_;
-
-	void on_file();
-	void on_offset();
-	void on_ok();
+	Glib::Property<std::string> property_active_icon_name_;
+	Glib::Property<std::string> property_inactive_icon_name_;
+	Glib::Property<std::string> property_inconsistent_icon_name_;
 
 public:
-	Dialog_SoundSelect(Gtk::Window &parent,etl::handle<synfigapp::CanvasInterface> ci );
-	~Dialog_SoundSelect();
+	CellRenderer_IconToggle();
+	~CellRenderer_IconToggle();
 
-	//float get_global_fps() const { return globalfps; }
-	void set_global_fps(float f);
+	Glib::PropertyProxy<std::string> property_active_icon_name() { return property_active_icon_name_.get_proxy(); }
+	Glib::PropertyProxy<std::string> property_inactive_icon_name() { return property_inactive_icon_name_.get_proxy(); }
+	Glib::PropertyProxy<std::string> property_inconsistent_icon_name() { return property_inconsistent_icon_name_.get_proxy(); }
 
-	synfig::Time get_offset() const { return offset.get_value(); }
-	void set_offset(const synfig::Time &t) {offset.set_value(t); }
+protected:
 
-	std::string get_file() const { return soundfile.get_value(); }
-	void set_file(const std::string &f) {soundfile.set_value(f); }
+	void
+	render_vfunc(
+		const ::Cairo::RefPtr< ::Cairo::Context>& cr,
+		Gtk::Widget& widget,
+		const Gdk::Rectangle& background_area,
+		const Gdk::Rectangle& cell_area,
+		Gtk::CellRendererState flags) override;
 
-	sigc::signal<void,const std::string &> &signal_file_changed() { return signal_file_changed_; }
-	sigc::signal<void,const synfig::Time &> &signal_offset_changed() { return signal_offset_changed_; }
-};
+}; // END of class CellRenderer_IconToggle
 
 }; // END of namespace studio
 
 /* === E N D =============================================================== */
 
-#endif
+#endif // SYNFIG_STUDIO_CELLRENDERER_ICONTOGGLE_H

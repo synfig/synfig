@@ -65,6 +65,11 @@ Widget_Keyframe_List::get_keyframe_around(Time t, bool ignore_disabled)
 	KeyframeList::iterator ret(kf_list->end());
 	Keyframe* kf = nullptr;
 
+	if (kf_list->find(t, ret)) {
+		if (!ignore_disabled || ret->active())
+			return &*ret;
+	}
+
 	Time p_t, n_t;
 	kf_list->find_prev_next(t, p_t, n_t, ignore_disabled);
 
@@ -259,6 +264,16 @@ void
 Widget_Keyframe_List::on_keyframe_selected(Keyframe keyframe)
 	{ set_selected_keyframe(keyframe); }
 
+void
+Widget_Keyframe_List::on_keyframe_changed(Keyframe keyframe)
+{
+	if (selected && keyframe == selected_kf) {
+		// Keyframe::operator== only on uniqueid::operator==
+		selected_kf = keyframe;
+	}
+	queue_draw();
+}
+
 bool
 Widget_Keyframe_List::perform_move_kf(bool delta)
 {
@@ -402,8 +417,16 @@ Widget_Keyframe_List::on_event(GdkEvent *event)
 			break;
 		case 3:
 			if (kf) set_selected_keyframe(*kf);
-			if (Gtk::Menu* menu = dynamic_cast<Gtk::Menu*>(App::ui_manager()->get_widget("/menu-keyframe")))
-				menu->popup(event->button.button,gtk_get_current_event_time());
+			if (Gtk::Menu* menu = dynamic_cast<Gtk::Menu*>(App::ui_manager()->get_widget("/menu-keyframe"))) {
+				if (menu->get_attach_widget())
+					menu->detach();
+				menu->attach_to_widget(*this);
+#if GTK_CHECK_VERSION(3,22,0)
+				menu->popup_at_pointer(event);
+#else
+				menu->popup(event->button.button, gtk_get_current_event_time());
+#endif
+			}
 			break;
 		default:
 			return false;
@@ -465,14 +488,12 @@ Widget_Keyframe_List::set_canvas_interface(const etl::loose_handle<CanvasInterfa
 				sigc::hide(
 					sigc::mem_fun(*this,&Widget_Keyframe_List::queue_draw) )));
 		keyframe_changed = canvas_interface->signal_keyframe_changed().connect(
-			sigc::hide_return(
-				sigc::hide(
-					sigc::mem_fun(*this,&Widget_Keyframe_List::queue_draw) )));
+			sigc::mem_fun(*this, &Widget_Keyframe_List::on_keyframe_changed) );
 		keyframe_removed = canvas_interface->signal_keyframe_removed().connect(
 			sigc::hide_return(
 				sigc::hide(
 					sigc::mem_fun(*this,&Widget_Keyframe_List::queue_draw) )));
 		keyframe_selected = canvas_interface->signal_keyframe_selected().connect(
-				sigc::mem_fun(*this,&Widget_Keyframe_List::on_keyframe_selected) );
+			sigc::mem_fun(*this, &Widget_Keyframe_List::set_selected_keyframe) );
 	}
 }

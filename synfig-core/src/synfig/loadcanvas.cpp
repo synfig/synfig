@@ -84,7 +84,11 @@
 #include "valuenodes/valuenode_wplist.h"
 #include "valuenodes/valuenode_average.h"
 
+#include "canvasfilenaming.h"
+
 #endif
+
+#include <libxml/parser.h>
 
 /* === U S I N G =========================================================== */
 
@@ -158,14 +162,14 @@ static void _canvas_file_name_changed(Canvas *x)
 }
 
 Canvas::Handle
-synfig::open_canvas_as(const FileSystem::Identifier &identifier,const String &as,String &errors,String &warnings)
+synfig::open_canvas_as(const FileSystem::Identifier& identifier, const String& as, LoadingIssues& issues)
 {
 	String filename = FileSystem::fix_slashes(as);
 	if (CanvasParser::loading_.count(identifier))
 	{
 		String warning(strprintf(_("cannot load '%s' recursively"), identifier.filename.u8_str()));
 		synfig::warning(warning);
-		warnings = "  * " + warning + "\n";
+		issues.warnings = "  * " + warning + "\n";
 		Canvas::Handle canvas(Canvas::create());
 		canvas->set_identifier(identifier);
 		canvas->set_file_name(filename);
@@ -182,20 +186,27 @@ synfig::open_canvas_as(const FileSystem::Identifier &identifier,const String &as
 	try
 	{
 		CanvasParser::loading_.insert(identifier);
-		canvas=parser.parse_from_file_as(identifier,filename,errors);
+		if (issues.missing_files)
+			parser.set_broken_use_ids(*issues.missing_files);
+		canvas = parser.parse_from_file_as(identifier, filename, issues.errors);
 	}
 	catch (...)
 	{
 		CanvasParser::loading_.erase(identifier);
+		if (issues.missing_files)
+			*issues.missing_files = parser.get_broken_use_ids();
 		throw;
 	}
-	CanvasParser::loading_.erase(identifier);
 
-	warnings = parser.get_warnings_text();
+	CanvasParser::loading_.erase(identifier);
+	if (issues.missing_files)
+		*issues.missing_files = parser.get_broken_use_ids();
+
+	issues.warnings = parser.get_warnings_text();
 
 	if(parser.error_count())
 	{
-		errors = parser.get_errors_text();
+		issues.errors = parser.get_errors_text();
 		return Canvas::Handle();
 	}
 
@@ -538,7 +549,7 @@ CanvasParser::parse_gradient(xmlpp::Element *node)
 			ret.push_back(cpoint);
 		}
 	}
-	ret.sort();
+	ret.sync();
 	return ret;
 }
 
@@ -1483,7 +1494,6 @@ CanvasParser::parse_static(xmlpp::Element *element)
 	return false;
 }
 
-
 ValueBase
 CanvasParser::parse_value(xmlpp::Element *element,Canvas::Handle canvas)
 {
@@ -1703,26 +1713,35 @@ CanvasParser::parse_animated(xmlpp::Element *element,Canvas::Handle canvas)
 			ValueNode::Handle waypoint_value_node;
 			xmlpp::Element::NodeList list = child->get_children();
 
-			if(child->get_attribute("use"))
+			if(const auto use_attr = child->get_attribute("use"))
 			{
 				if(!list.empty())
 					warning(child,_("Found \"use\" attribute for <waypoint>, but it wasn't empty. Ignoring contents..."));
+
+				std::string use_id = use_attr->get_value();
+				fix_broken_use_id(canvas->get_file_name(), use_id);
 
 				// the waypoint might look like this, in which case we won't find "mycanvas" in the list of valuenodes, 'cos it's a canvas
 				//
 				//      <animated type="canvas">
 				//        <waypoint time="0s" use="mycanvas"/>
 				//      </animated>
-				if (type==type_canvas)
+				try
 				{
-					String warnings;
-					waypoint_value_node=ValueNode_Const::create(canvas->surefind_canvas(child->get_attribute("use")->get_value(), warnings));
-					warnings_text += warnings;
+					if (type==type_canvas)
+					{
+						String warnings;
+						waypoint_value_node=ValueNode_Const::create(canvas->surefind_canvas(use_id, warnings, &filepath_fix_map));
+						warnings_text += warnings;
+					}
+					else
+						waypoint_value_node = canvas->surefind_value_node(use_id, type, &filepath_fix_map);
+				} catch (Exception::IDNotFound&) {
+					register_broken_use_id(use_id, type.description.name);
 				}
-				else
-					waypoint_value_node=canvas->surefind_value_node(child->get_attribute("use")->get_value());
+
 				if(PlaceholderValueNode::Handle::cast_dynamic(waypoint_value_node))
-					error(child, strprintf(_("Unknown ID (%s) referenced in waypoint"),child->get_attribute("use")->get_value().c_str()));
+					error(child, strprintf(_("Unknown ID (%s) referenced in waypoint"),use_id.c_str()));
 			}
 			else
 			{
@@ -1922,6 +1941,8 @@ CanvasParser::parse_linkable_value_node(xmlpp::Element *element,Canvas::Handle c
 			if (name == "guid" || name == "id" || name == "type")
 				continue;
 
+			fix_broken_use_id(canvas->get_file_name(), id);
+
 			try {
 				bool load_old_weighted_bonelink = false;
 				if (ValueNode_BoneLink::Handle::cast_dynamic(value_node) && name == "bone_weight_list")
@@ -1940,13 +1961,26 @@ CanvasParser::parse_linkable_value_node(xmlpp::Element *element,Canvas::Handle c
 					continue;
 				}
 				int placeholders(canvas->value_node_list().placeholder_count());
-				c[index] = canvas->surefind_value_node(id);
-				// Don't accept links for unsolved exported Value Nodes.
-				// Except if it is parsing <bones>, as this section is defined before <defs>
-				if (!in_bones_section) {
-					if(placeholders == canvas->value_node_list().placeholder_count())
-						if(PlaceholderValueNode::Handle::cast_dynamic(c[index]) )
-							throw Exception::IDNotFound("parse_linkable_value_noode()");
+				try {
+					c[index] = canvas->surefind_value_node(id, type, &filepath_fix_map);
+					// Don't accept links for unsolved exported Value Nodes.
+					// Except if it is parsing <bones>, as this section is defined before <defs>
+					if (!in_bones_section) {
+						if(placeholders == canvas->value_node_list().placeholder_count())
+							if(PlaceholderValueNode::Handle::cast_dynamic(c[index]) )
+								throw Exception::IDNotFound("parse_linkable_value_node()");
+					}
+				} catch (Exception::IDNotFound&) {
+					register_broken_use_id(id, type.description.name);
+				} catch(...) {
+					register_broken_use_id(id, type.description.name);
+				}
+
+				if(placeholders == canvas->value_node_list().placeholder_count()) {
+					if(PlaceholderValueNode::Handle::cast_dynamic(c[index]) ) {
+						register_broken_use_id(id, type.description.name);
+						throw Exception::IDNotFound("parse_linkable_value_node()");
+					}
 				}
 
 				if (!c[index])
@@ -2251,17 +2285,20 @@ CanvasParser::parse_static_list(xmlpp::Element *element,Canvas::Handle canvas)
 		{
 			ValueNode::Handle list_entry;
 
-			if(child->get_attribute("use"))
+			if(const auto use_attr = child->get_attribute("use"))
 			{
 				// \todo does this need to be able to read 'use="canvas"', like waypoints can now?  (see 'surefind_canvas' in this file)
-				std::string id=child->get_attribute("use")->get_value();
+				std::string use_id = use_attr->get_value();
+				fix_broken_use_id(canvas->get_file_name(), use_id);
+
 				try
 				{
-					list_entry=canvas->surefind_value_node(id);
+					list_entry = canvas->surefind_value_node(use_id, type, &filepath_fix_map);
 				}
 				catch(Exception::IDNotFound&)
 				{
-					error(child,"\"use\" attribute in <entry> references unknown ID -- "+id);
+					error(child,"\"use\" attribute in <entry> references unknown ID -- "+use_id);
+					register_broken_use_id(use_id, type.description.name);
 					continue;
 				}
 			}
@@ -2509,19 +2546,21 @@ CanvasParser::parse_dynamic_list(xmlpp::Element *element,Canvas::Handle canvas)
 				timing_info.sort();
 			}
 
-			if(child->get_attribute("use"))
+			if(const auto use_attr = child->get_attribute("use"))
 			{
 				// \todo does this need to be able to read 'use="canvas"', like waypoints can now?  (see 'surefind_canvas' in this file)
-				std::string id=child->get_attribute("use")->get_value();
+				std::string use_id = use_attr->get_value();
+				fix_broken_use_id(canvas->get_file_name(), use_id);
 				try
 				{
-					list_entry.value_node=canvas->surefind_value_node(id);
+					list_entry.value_node = canvas->surefind_value_node(use_id, type, &filepath_fix_map);
 					if(PlaceholderValueNode::Handle::cast_dynamic(list_entry.value_node))
 						throw Exception::IDNotFound("parse_dynamic_list()");
 				}
 				catch(Exception::IDNotFound&)
 				{
-					error(child,"\"use\" attribute in <entry> references unknown ID -- "+id);
+					error(child,"\"use\" attribute in <entry> references unknown ID -- "+use_id);
+					register_broken_use_id(use_id, type.description.name);
 					continue;
 				}
 			}
@@ -2800,6 +2839,9 @@ CanvasParser::parse_layer(xmlpp::Element *element,Canvas::Handle canvas)
 	if(element->get_attribute("exclude_from_rendering"))
 		layer->set_exclude_from_rendering(!is_false(element->get_attribute("exclude_from_rendering")->get_value()));
 
+	if (element->get_attribute("hit_locked"))
+		layer->set_hit_locked(is_true(element->get_attribute("hit_locked")->get_value()));
+
 	// Load old groups
 	Layer_PasteCanvas::Handle layer_pastecanvas = etl::handle<Layer_Group>::cast_dynamic(layer);
 	bool old_pastecanvas = layer_pastecanvas && version=="0.1";
@@ -2856,7 +2898,7 @@ CanvasParser::parse_layer(xmlpp::Element *element,Canvas::Handle canvas)
 			if (param_name == "pos" || param_name == "offset")
 				param_name = "origin";
 
-			if(child->get_attribute("use"))
+			if(const auto use_attr = child->get_attribute("use"))
 			{
 				// If the "use" attribute is used, then the
 				// element should be empty. Warn the user if
@@ -2864,27 +2906,36 @@ CanvasParser::parse_layer(xmlpp::Element *element,Canvas::Handle canvas)
 				if(!list.empty())
 					warning(child,_("Found \"use\" attribute for <param>, but it wasn't empty. Ignoring contents..."));
 
-				String str=	child->get_attribute("use")->get_value();
+				std::string use_id = use_attr->get_value();
+				fix_broken_use_id(canvas->get_file_name(), use_id);
 
-				if (str.empty())
+				const ValueBase default_param_value = layer->get_param(param_name);
+				const Type& param_type = default_param_value.get_type();
+
+				if (use_id.empty())
 					error(child,_("Empty use=\"\" value in <param>"));
-				else if(layer->get_param(param_name).get_type()==type_canvas)
+				else if (param_type == type_canvas)
 				{
 					String warnings;
-					Canvas::Handle c(canvas->surefind_canvas(str, warnings));
-					warnings_text += warnings;
-					if(!c) error((*iter),strprintf(_("Failed to load subcanvas '%s'"), str.c_str()));
-					if(!layer->set_param(param_name,c))
-						error((*iter),_("Layer rejected canvas link"));
-					//Parse the static option and sets it to the canvas ValueBase
-					ValueBase v=layer->get_param(param_name);
-					v.set_static(parse_static(child));
-					layer->set_param(param_name, v);
+					try {
+						Canvas::Handle c(canvas->surefind_canvas(use_id, warnings, &filepath_fix_map));
+						warnings_text += warnings;
+						if(!c) error(child,strprintf(_("Failed to load subcanvas '%s'"), use_id.c_str()));
+						if(!layer->set_param(param_name,c))
+							error(child,_("Layer rejected canvas link"));
+						//Parse the static option and sets it to the canvas ValueBase
+						ValueBase v=layer->get_param(param_name);
+						v.set_static(parse_static(child));
+						layer->set_param(param_name, v);
+					} catch (Exception::IDNotFound& ex) {
+						error(child,strprintf(_("Failed to load subcanvas '%s' referenced in parameter \"%s\""), use_id.c_str(), param_name.c_str()));
+						register_broken_use_id(use_id, param_type.description.name);
+					}
 				}
 				else
 				try
 				{
-					ValueNode::Handle value_node=canvas->surefind_value_node(str);
+					ValueNode::Handle value_node = canvas->surefind_value_node(use_id, param_type, &filepath_fix_map);
 					if(PlaceholderValueNode::Handle::cast_dynamic(value_node))
 						throw Exception::IDNotFound("parse_layer()");
 
@@ -2928,7 +2979,8 @@ CanvasParser::parse_layer(xmlpp::Element *element,Canvas::Handle canvas)
     			}
 				catch(Exception::IDNotFound&)
 				{
-					error(child,strprintf(_("Unknown ID (%s) referenced in parameter \"%s\""),str.c_str(), param_name.c_str()));
+					error(child,strprintf(_("Unknown ID (%s) referenced in parameter \"%s\""),use_id.c_str(), param_name.c_str()));
+					register_broken_use_id(use_id, param_type.description.name);
 				}
 
 				continue;
@@ -3133,6 +3185,16 @@ CanvasParser::parse_layer(xmlpp::Element *element,Canvas::Handle canvas)
 		layer->set_param("blend_method", Color::BLEND_STRAIGHT);
 	}
 
+	// Possible issue with Gradient parameters:
+	if (canvas->get_version() == "1.1" || canvas->get_version() == "1.2") {
+		if (layer->get_name() == "plant" && version == "0.2")
+			layer->set_version("0.2-problematic-gradient");
+		else if (layer->get_name() == "mandelbrot" && version == "0.2")
+			layer->set_version("0.2-problematic-gradient");
+		else if (layer->get_name() == "metaballs" && version == "0.1")
+			layer->set_version("0.1-problematic-gradient");
+	}
+
 	layer->reset_version();
 	return layer;
 }
@@ -3161,7 +3223,7 @@ CanvasParser::parse_canvas(xmlpp::Element *element,Canvas::Handle parent,bool in
 			try
 			{
 				String warnings;
-				canvas=parent->find_canvas(element->get_attribute("id")->get_value(), warnings);
+				canvas=parent->find_canvas(element->get_attribute("id")->get_value(), warnings, &filepath_fix_map);
 				warnings_text += warnings;
 			}
 			catch(...)
@@ -3533,6 +3595,7 @@ CanvasParser::parse_from_file_as(const FileSystem::Identifier &identifier,const 
 				stream = FileSystem::ReadStream::Handle(new ZReadStream(stream, zstreambuf::compression::gzip));
 
 			xmlpp::DomParser parser;
+			parser.set_parser_options(XML_PARSE_BIG_LINES);
 			parser.parse_stream(*stream);
 			stream.reset();
 			if(parser)
@@ -3544,6 +3607,7 @@ CanvasParser::parse_from_file_as(const FileSystem::Identifier &identifier,const 
 				return canvas;
 			}
 		} else {
+			register_broken_use_id(as + "#", "file");
 			throw std::runtime_error(String("  * ") + _("Can't find linked file") + " \"" + identifier.filename.u8string() + "\"");
 		}
 	}
@@ -3613,13 +3677,13 @@ CanvasParser::parse_as(xmlpp::Element* node,String &errors)
 }
 //extern
 Canvas::Handle
-synfig::open_canvas(xmlpp::Element* node,String &errors,String &warnings){
+synfig::open_canvas(xmlpp::Element* node, LoadingIssues& issues){
 	Canvas::Handle canvas;
 	CanvasParser parser;
 	parser.set_allow_errors(true);
 	try
 	{
-		canvas=parser.parse_as(node,errors);
+		canvas = parser.parse_as(node, issues.errors);
 	}
 	catch (...)
 	{
@@ -3627,14 +3691,41 @@ synfig::open_canvas(xmlpp::Element* node,String &errors,String &warnings){
 		throw;
 	}
 
-	warnings = parser.get_warnings_text();
+	issues.warnings = parser.get_warnings_text();
 
 	if(parser.error_count())
 	{
-		errors = parser.get_errors_text();
+		issues.errors = parser.get_errors_text();
 		return Canvas::Handle();
 	}
 	return canvas;
 }
 
+const MissingFileFixer&
+CanvasParser::get_broken_use_ids() const
+{
+	return filepath_fix_map;
+}
 
+void
+CanvasParser::set_broken_use_ids(const MissingFileFixer& map)
+{
+	filepath_fix_map = map;
+}
+
+bool
+CanvasParser::fix_broken_use_id(const filesystem::Path& canvas_path, std::string& use_id) const
+{
+	auto pos = use_id.find('#');
+	if (pos != std::string::npos) {
+		auto file = CanvasFileNaming::make_full_filename(canvas_path.u8string(), use_id.substr(0, pos));
+		use_id = file + '#' + use_id.substr(pos + 1);
+	}
+	return filepath_fix_map.fix(use_id);
+}
+
+bool
+CanvasParser::register_broken_use_id(const std::string& use_id, const std::string& type)
+{
+	return filepath_fix_map.add(use_id, type);
+}

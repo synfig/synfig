@@ -188,13 +188,9 @@ Action::LayerEmbed::prepare()
 
 		// generate name
 		std::string fname = get_canvas_export_name(sub_canvas);
-		static const char bad_chars[]=" :#@$^&()*";
-		for (std::string::iterator j = fname.begin(); j != fname.end(); ++j)
-			for (const char *k = bad_chars; *k != 0; ++k)
-				if (*j == *k) { *j = '_'; break; }
-		if (fname.empty()) fname = "canvas";
-		if (fname[0]>='0' && fname[0]<='9')
-			fname = "_" + fname;
+		fname = Canvas::make_valid_id(fname, "_");
+		if (fname.empty())
+			fname = "canvas";
 
 		std::string name;
 		bool found = false;

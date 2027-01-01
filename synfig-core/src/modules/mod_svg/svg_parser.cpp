@@ -50,6 +50,8 @@
 #include "svg_parser.h"
 #endif
 
+#include <libxml/parser.h>
+
 /* === U S I N G =========================================================== */
 
 using namespace synfig;
@@ -75,11 +77,21 @@ static int hextodec(const std::string& hex);
 static int getColor(const String& name, int position);
 static double getDimension(const String& ac, bool use_90_ppi = false);
 static float getRadian(float sexa);
+static bool isURLValue(const String& url);
+static String getURL(const String& url);
 //string functions
 static std::vector<String> tokenize(const String& str,const String& delimiters);
 static String unquote(const String& str);
 
 static float get_inkscape_version(const xmlpp::Element* svgNodeElement);
+static Glib::ustring fetch_element_label_or_id(const xmlpp::Element* svgNodeElement);
+
+
+static String get_clip_path(const Style& style)
+{
+	const std::string clip_path_value = synfig::trim(style.get("clip-path", ""));
+	return clip_path_value.empty() ? "none" : clip_path_value;
+}
 
 /* === M E T H O D S ======================================================= */
 
@@ -108,7 +120,7 @@ Svg_parser::load_svg_canvas(const std::string& filepath, String &errors, String 
   	#endif //LIBXMLCPP_EXCEPTIONS_ENABLED
 		//load parser
 		xmlpp::DomParser parser;
-		parser.set_substitute_entities();
+		parser.set_parser_options(XML_PARSE_BIG_LINES);
 		parser.parse_file(filepath);
 		//set_id(filepath);
 		if(parser){
@@ -123,7 +135,10 @@ Svg_parser::load_svg_canvas(const std::string& filepath, String &errors, String 
 	Canvas::Handle canvas;
 	if(nodeRoot){
 		//canvas=synfig::open_canvas(nodeRoot,_filepath,errors,warnings);
-		canvas=synfig::open_canvas(nodeRoot,errors,warnings);
+		synfig::LoadingIssues issues;
+		canvas = synfig::open_canvas(nodeRoot, issues);
+		errors += issues.errors;
+		warnings += issues.warnings;
 	}
 	return canvas;
 }
@@ -135,8 +150,8 @@ Svg_parser::Svg_parser(const Gamma &gamma):
 	height(0),
 	kux(60),
 	set_canvas(false), //we must run parser_canvas method
-	ox(0),
-	oy(0)
+	ox_(0),
+	oy_(0)
 {
 }
 /*
@@ -188,9 +203,10 @@ Svg_parser::parser_node(const xmlpp::Node* node)
 			parser_canvas(node);
 		}else if(nodename.compare("defs")==0){
 			parser_defs (node);
+			return;
 		}else{
 			if(!set_canvas) parser_canvas(node);
-			parser_graphics(node,nodeRoot,Style(),SVGMatrix::identity);
+			parser_graphics(node,nodeRoot,Style(),SVGMatrix::identity, StringList{});
 			if(nodename.compare("g")==0) return;
 		}
   	}
@@ -211,6 +227,18 @@ Svg_parser::parser_svg(const xmlpp::Node* node)
 
 		width = getDimension(nodeElement->get_attribute_value("width"), inkscape_version < 0.92f && approximate_not_zero(inkscape_version));
 		height = getDimension(nodeElement->get_attribute_value("height"), inkscape_version < 0.92f && approximate_not_zero(inkscape_version));
+
+		const auto vb = tokenize(nodeElement->get_attribute_value("viewBox"), ", \x09\x0a\x0d\x0c");
+		if (!vb.empty()) {
+			if (vb.size() != 4) {
+				synfig::error(_("SVG Parser: SVG viewBox is not a list of 4 elements"));
+			} else {
+				view_box_.minx = atof(vb[0].c_str());
+				view_box_.miny = atof(vb[1].c_str());
+				view_box_.maxx = view_box_.minx + atof(vb[2].c_str());
+				view_box_.maxy = view_box_.miny + atof(vb[3].c_str());
+			}
+		}
 	}
 }
 
@@ -241,6 +269,20 @@ Svg_parser::parser_canvas(const xmlpp::Node* node)
 			width=1024;
 			height=768;
 		}
+
+		if (approximate_zero(view_box_.get_width())) {
+			view_box_.maxx = view_box_.minx + width / kux;
+		}
+		if (approximate_zero(view_box_.get_height())) {
+			view_box_.maxy = view_box_.miny + height / kux; // kuy
+		}
+
+		ox_ = view_box_.minx + view_box_.get_width() / 2;
+		oy_ = view_box_.miny + view_box_.get_height() / 2;
+
+		const double view_x = view_box_.get_width() / kux / 2.0;
+		const double view_y = view_box_.get_height() / kux / 2.0;
+
 		//build
 		nodeRoot=document.create_root_node("canvas", "", "");
 		nodeRoot->set_attribute("version","0.5");
@@ -248,15 +290,7 @@ Svg_parser::parser_canvas(const xmlpp::Node* node)
 		nodeRoot->set_attribute("height",strprintf("%lf", height));
 		nodeRoot->set_attribute("xres","2834.645752");
 		nodeRoot->set_attribute("yres","2834.645752");
-		double view_x = width/kux;
-		double view_y = height/kux;
-		view_x /= 2.0;
-		view_y /= 2.0;
-		char attr_view_box[64];
-		snprintf(attr_view_box,sizeof(attr_view_box),"%f %f %f %f",-1.0*view_x,view_y,view_x,-1.0*view_y);
-		nodeRoot->set_attribute("view-box",attr_view_box);
-		ox = width/2;
-		oy = height/2;
+		nodeRoot->set_attribute("view-box", strprintf("%f %f %f %f", -view_x, -view_y, view_x, view_y));
 		nodeRoot->set_attribute("antialias","1");
 		nodeRoot->set_attribute("fps","24.000");
 		nodeRoot->set_attribute("begin-time","0f");
@@ -269,9 +303,10 @@ Svg_parser::parser_canvas(const xmlpp::Node* node)
 }
 
 void
-Svg_parser::parser_text(const xmlpp::Element* nodeElement, xmlpp::Element* root, const Style& style, const SVGMatrix& mtx)
+Svg_parser::parser_text(const xmlpp::Element* nodeElement, xmlpp::Element* root, const Style& style, const SVGMatrix& mtx, const StringList& applied_clip_paths)
 {
-	Glib::ustring text_id = nodeElement->get_attribute_value("id");
+	const Glib::ustring text_label = fetch_element_label_or_id(nodeElement);
+	// const Glib::ustring text_id = nodeElement->get_attribute_value("id");
 	double text_x = style.compute("x", "0");
 	if (auto attr = nodeElement->get_attribute("x")) {
 		text_x = getDimension(attr->get_value());
@@ -389,16 +424,19 @@ Svg_parser::parser_text(const xmlpp::Element* nodeElement, xmlpp::Element* root,
 		}
 	}
 
+	const std::string clip_path_value = get_clip_path(style);
+	const bool has_clip_path = clip_path_value != "none";
+
 	xmlpp::Element* text_node = root;
-	if (is_fill_gradient) {
-		root = initializeGroupLayerNode(root, "fill");
+	if (is_fill_gradient || has_clip_path) {
+		root = initializeGroupLayerNode(root, has_clip_path ? "clipped-text" : "fill-text");
 		text_node = root->add_child("layer");
 	}
 
 	text_node->set_attribute("type","text");
 	text_node->set_attribute("active","true");
 	text_node->set_attribute("version","0.5");
-	text_node->set_attribute("desc",text_id);
+	text_node->set_attribute("desc",text_label);
 
 	build_real(text_node->add_child("param"),"z_depth",0.0);
 	build_real(text_node->add_child("param"),"amount",1.0);
@@ -421,18 +459,28 @@ Svg_parser::parser_text(const xmlpp::Element* nodeElement, xmlpp::Element* root,
 	if (is_fill_gradient) { //gradient in onto mode (stroke)
 		build_fill(root, fill, SVGMatrix::identity);
 	}
+
+	if (has_clip_path) {
+		build_clip_path(root, clip_path_value, mtx, applied_clip_paths);
+	}
 }
 
 void
-Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style style, const SVGMatrix& mtx_parent)
+Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style style, const SVGMatrix& mtx_parent, const StringList& applied_clip_paths)
 {
 	if(const xmlpp::Element* nodeElement = dynamic_cast<const xmlpp::Element*>(node)){
 		const Glib::ustring nodename = node->get_name();
 
 		// Is element known ?
-		const std::vector<const char*> valid_elements = {"g", "path", "polygon", "rect", "circle", "ellipse", "line", "polyline", "text"};
+		const std::vector<const char*> valid_elements = {"g", "path", "polygon", "rect", "circle", "ellipse", "line", "polyline", "text", "clipPath"};
 		if (valid_elements.end() == std::find(valid_elements.begin(), valid_elements.end(), nodename))
 			return;
+
+		// usually on defs, but it can be inline as in examples of clip-rule in SVG 1.1 specs section 14.3.5
+		if (nodename.compare("clipPath") == 0) {
+			parser_clipPath(node, style);
+			return;
+		}
 
 		// Resolve transformations
 		SVGMatrix mtx;
@@ -449,13 +497,13 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 
 		// Is it a group element?
 		if(nodename.compare("g")==0){
-			parser_layer(node,root->add_child("layer"),style,mtx);
+			parser_layer(node, root->add_child("layer"), style, mtx, applied_clip_paths);
 			return;
 		}
 
 		// Is it a text element?
 		if(nodename.compare("text")==0){
-			parser_text(nodeElement, root->add_child("layer"), style, mtx);
+			parser_text(nodeElement, root->add_child("layer"), style, mtx, applied_clip_paths);
 			return;
 		}
 
@@ -464,7 +512,8 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 		enum FillType {FILL_TYPE_NONE, FILL_TYPE_SIMPLE, FILL_TYPE_GRADIENT};
 
 		//load sub-attributes
-		Glib::ustring id  = nodeElement->get_attribute_value("id");
+		// const Glib::ustring id  = nodeElement->get_attribute_value("id");
+		const std::string label = fetch_element_label_or_id(nodeElement);
 
 		//style
 		String fill       = style.get("fill", "#000");
@@ -497,6 +546,9 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 		if (typeFill == FILL_TYPE_NONE && typeStroke == FILL_TYPE_NONE)
 			return;
 
+		const std::string clip_path_value = get_clip_path(style);
+		const bool has_clip_path = clip_path_value != "none";
+
 		xmlpp::Element* child_layer = root;
 		xmlpp::Element* child_fill = nullptr;
 		xmlpp::Element* child_stroke = nullptr;
@@ -505,8 +557,8 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 		// If it has stroke, render as a region, instead of standard shape, to be able to link to outline
 		if(typeFill != FILL_TYPE_NONE && typeStroke == FILL_TYPE_NONE) {
 			if (nodename.compare("rect") == 0 || nodename.compare("circle") == 0) {
-				if (!mtx.is_identity())
-					child_layer = initializeGroupLayerNode(root->add_child("layer"), id);
+				if (!mtx.is_identity() || typeFill == FILL_TYPE_GRADIENT || has_clip_path)
+					child_layer = initializeGroupLayerNode(root->add_child("layer"), label);
 				child_fill=child_layer;
 
 				if (nodename.compare("rect") == 0)
@@ -518,14 +570,18 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 					build_fill (child_fill,fill,SVGMatrix::identity);
 				}
 				parser_effects(nodeElement,child_layer,style,mtx);
+				if (has_clip_path) {
+					build_clip_path(child_layer, clip_path_value, mtx, applied_clip_paths);
+				}
+
 				return;
 			}
 		}
 
 		// We will create a non-primitive shape
 
-		if (!SVG_RESOLVE_BLINE)
-			child_layer = initializeGroupLayerNode(root->add_child("layer"), id);
+		if (!SVG_RESOLVE_BLINE || has_clip_path)
+			child_layer = initializeGroupLayerNode(root->add_child("layer"), label);
 		child_fill=child_layer;
 		child_stroke=child_layer;
 
@@ -562,7 +618,7 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 				child_fill=initializeGroupLayerNode(child_fill->add_child("layer"),"fill");
 			}
 
-			build_region(child_fill, style, k, id);
+			build_region(child_fill, style, k, label);
 
 			if(typeFill==FILL_TYPE_GRADIENT){ //gradient in onto mode (fill)
 				build_fill(child_fill, fill, bline_matrix);
@@ -578,7 +634,7 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 				child_stroke=initializeGroupLayerNode(child_stroke->add_child("layer"),"stroke");
 			}
 
-			build_outline(child_stroke, style, k, id, bline_matrix);
+			build_outline(child_stroke, style, k, label, bline_matrix);
 
 			if(typeStroke==FILL_TYPE_GRADIENT){ //gradient in onto mode (stroke)
 				build_fill(child_stroke, stroke, bline_matrix);
@@ -612,6 +668,10 @@ Svg_parser::parser_graphics(const xmlpp::Node* node, xmlpp::Element* root, Style
 			parser_effects(nodeElement,child_layer,style,SVGMatrix::identity);
 		else
 			parser_effects(nodeElement,child_layer,style,mtx);
+
+		if (has_clip_path) {
+			build_clip_path(child_layer, clip_path_value, mtx, applied_clip_paths);
+		}
 	}
 }
 
@@ -777,8 +837,7 @@ Svg_parser::build_outline(xmlpp::Node* root, Style style, const std::list<BLine>
 			for (const auto& point : k.front().points) {
 				v.push_back(BLinePoint());
 				v.back().set_vertex(synfig::Point(point.x, point.y));
-				v.back().set_tangent1(synfig::Point(point.radius1, point.angle1));
-				v.back().set_tangent2(synfig::Point(point.radius2, point.angle2));
+				v.back().set_tangents(synfig::Point(point.radius1, point.angle1), synfig::Point(point.radius2, point.angle2));
 				v.back().set_split_tangent_angle(point.split_angle);
 				v.back().set_split_tangent_radius(point.split_radius);
 			}
@@ -861,11 +920,11 @@ Svg_parser::build_outline(xmlpp::Node* root, Style style, const std::list<BLine>
 /* === LAYER PARSERS ======================================================= */
 
 void
-Svg_parser::parser_layer(const xmlpp::Node* node, xmlpp::Element* root, Style style, const SVGMatrix& mtx)
+Svg_parser::parser_layer(const xmlpp::Node* node, xmlpp::Element* root, Style style, const SVGMatrix& mtx, const StringList& applied_clip_paths)
 {
 	if(const xmlpp::Element* nodeElement = dynamic_cast<const xmlpp::Element*>(node)){
-		Glib::ustring label		=nodeElement->get_attribute_value("label", "inkscape");
-		Glib::ustring id		=nodeElement->get_attribute_value("id");
+		Glib::ustring label = fetch_element_label_or_id(nodeElement);
+		// Glib::ustring id = nodeElement->get_attribute_value("id");
 
 		style.merge(nodeElement);
 
@@ -873,7 +932,8 @@ Svg_parser::parser_layer(const xmlpp::Node* node, xmlpp::Element* root, Style st
 		root->set_attribute("type","group");
 		root->set_attribute("active","true");
 		root->set_attribute("version","0.1");
-		if(label.empty()) label = !id.empty() ? id : _("Inline Canvas");
+		if (label.empty())
+			label = _("Inline Canvas");
 		root->set_attribute("desc", label);
 
 		build_real(root->add_child("param"),"z_depth",0.0);
@@ -889,22 +949,29 @@ Svg_parser::parser_layer(const xmlpp::Node* node, xmlpp::Element* root, Style st
 		if(!nodeContent){
     		xmlpp::Node::NodeList list = node->get_children();
     		for(xmlpp::Node::NodeList::iterator iter = list.begin(); iter != list.end(); ++iter){
-				parser_graphics (*iter,child_canvas,style,mtx);
+				parser_graphics (*iter, child_canvas, style, mtx, applied_clip_paths);
     		}
   		}
 		if (SVG_SEP_TRANSFORMS) parser_effects(nodeElement,child_canvas,style,SVGMatrix::identity);
 		else parser_effects(nodeElement,child_canvas,style,mtx);
+
+		const std::string clip_path_value = get_clip_path(style);
+		const bool has_clip_path = clip_path_value != "none";
+
+		if (has_clip_path)
+			build_clip_path(child_canvas, clip_path_value, mtx, applied_clip_paths);
 	}
 }
 
 void
 Svg_parser::parser_rect(const xmlpp::Element* nodeElement,xmlpp::Element* root, const Style& style)
 {
-	Glib::ustring rect_id = nodeElement->get_attribute_value("id");
-	double rect_x         = style.compute("x", "0");
-	double rect_y         = style.compute("y", "0");
-	double rect_width     = style.compute("width", "0");
-	double rect_height    = style.compute("height", "0");
+	const Glib::ustring rect_label = fetch_element_label_or_id(nodeElement);
+	// const Glib::ustring rect_id = nodeElement->get_attribute_value("id");
+	const double rect_x         = style.compute("x", "0");
+	const double rect_y         = style.compute("y", "0");
+	const double rect_width     = style.compute("width", "0");
+	const double rect_height    = style.compute("height", "0");
 
 	Glib::ustring fill    = style.get("fill", "#000");
 	float fill_opacity    = style.compute("fill_opacity", "1");
@@ -914,7 +981,7 @@ Svg_parser::parser_rect(const xmlpp::Element* nodeElement,xmlpp::Element* root, 
 	child_rect->set_attribute("type","rectangle");
 	child_rect->set_attribute("active","true");
 	child_rect->set_attribute("version","0.2");
-	child_rect->set_attribute("desc",rect_id);
+	child_rect->set_attribute("desc", rect_label);
 
 	build_real(child_rect->add_child("param"),"z_depth",0.0);
 	build_real(child_rect->add_child("param"),"amount",1.0);
@@ -934,10 +1001,11 @@ Svg_parser::parser_rect(const xmlpp::Element* nodeElement,xmlpp::Element* root, 
 void
 Svg_parser::parser_circle(const xmlpp::Element* nodeElement, xmlpp::Element* root, const Style& style)
 {
-	Glib::ustring circle_id = nodeElement->get_attribute_value("id");
-	float circle_x      = style.compute("cx", "0", style.compute("width", "0"));
-	float circle_y      = style.compute("cy", "0", style.compute("height", "0"));
-	float circle_radius = atof(style.get("r", "0").c_str()); // FIXME compute for %
+	const Glib::ustring circle_label = fetch_element_label_or_id(nodeElement);
+	// const Glib::ustring circle_id = nodeElement->get_attribute_value("id");
+	const float circle_x = style.compute("cx", "0", style.compute("width", "0"));
+	const float circle_y = style.compute("cy", "0", style.compute("height", "0"));
+	const float circle_radius = atof(style.get("r", "0").c_str()); // FIXME compute for %
 
 	Glib::ustring fill  = style.get("fill", "#000");
 	float fill_opacity  = style.compute("fill_opacity", "1");
@@ -947,7 +1015,7 @@ Svg_parser::parser_circle(const xmlpp::Element* nodeElement, xmlpp::Element* roo
 	child_circle->set_attribute("type","circle");
 	child_circle->set_attribute("active","true");
 	child_circle->set_attribute("version","0.2");
-	child_circle->set_attribute("desc",circle_id);
+	child_circle->set_attribute("desc", circle_label);
 
 	build_real(child_circle->add_child("param"),"z_depth",0.0);
 	build_real(child_circle->add_child("param"),"amount",1.0);
@@ -1657,6 +1725,8 @@ Svg_parser::parser_defs(const xmlpp::Node* node)
 				parser_linearGradient(*iter);
 			}else if(name.compare("radialGradient")==0){
 				parser_radialGradient(*iter);
+			}else if(name.compare("clipPath")==0){
+				parser_clipPath(*iter, Style{});
 			}
  		}
   	}
@@ -1823,8 +1893,12 @@ Svg_parser::build_linearGradient(xmlpp::Element* root, const LinearGradient& dat
 	child_stops->set_attribute("name","gradient");
 	child_stops->set_attribute("guid",GUID::hasher(data.name).get_string());
 	build_stop_color (child_stops->add_child("gradient"),data.stops);
-	build_param (gradient->add_child("param"),"loop","bool","false");
-	build_param (gradient->add_child("param"),"zigzag","bool","false");
+
+	const bool loop = data.spread_method != SVGGradient::SpreadMethod::PAD;
+	const bool zigzag = data.spread_method == SVGGradient::SpreadMethod::REFLECT;
+
+	build_param(gradient->add_child("param"), "loop", loop);
+	build_param(gradient->add_child("param"), "zigzag", zigzag);
 }
 
 void
@@ -1881,9 +1955,12 @@ Svg_parser::build_radialGradient(xmlpp::Element* root, const RadialGradient& dat
 	r=r/kux;
 	build_vector (gradient->add_child("param"),"center",cx,cy);
 	build_param (gradient->add_child("param"),"radius","real",r);
+	
+	const bool loop = data.spread_method != SVGGradient::SpreadMethod::PAD;
+	const bool zigzag = data.spread_method == SVGGradient::SpreadMethod::REFLECT;
 
-	build_param (gradient->add_child("param"),"loop","bool","false");
-	build_param (gradient->add_child("param"),"zigzag","bool","false");
+	build_param(gradient->add_child("param"), "loop", loop);
+	build_param(gradient->add_child("param"), "zigzag", zigzag);
 }
 
 void
@@ -1897,6 +1974,7 @@ Svg_parser::parser_linearGradient(const xmlpp::Node* node)
 		float y2			=atof(nodeElement->get_attribute_value("y2").data());
 		Glib::ustring link	=nodeElement->get_attribute_value("href");
 		Glib::ustring transform	=nodeElement->get_attribute_value("gradientTransform");
+		const std::string spread_method_string = nodeElement->get_attribute_value("spreadMethod");
 
 		if(link.empty())
 			link = nodeElement->get_attribute_value("href","xlink");			
@@ -1928,8 +2006,11 @@ Svg_parser::parser_linearGradient(const xmlpp::Node* node)
     			}
 			}
 		}
-		if (!stops.empty())
-			lg.push_back(LinearGradient(id,x1,y1,x2,y2,stops,mtx));
+		if (!stops.empty()) {
+			LinearGradient linear_gradient(id,x1,y1,x2,y2,stops,mtx);
+			linear_gradient.spread_method = SVGGradient::parse_spread_method(spread_method_string);
+			lg.push_back(linear_gradient);
+		}
 	}
 }
 
@@ -1945,6 +2026,7 @@ Svg_parser::parser_radialGradient(const xmlpp::Node* node)
 		float r				=atof(nodeElement->get_attribute_value("r").data());
 		Glib::ustring link	=nodeElement->get_attribute_value("href");//basic
 		Glib::ustring transform	=nodeElement->get_attribute_value("gradientTransform");
+		const std::string spread_method_string = nodeElement->get_attribute_value("spreadMethod");
 
 		if(link.empty())
 			link = nodeElement->get_attribute_value("href","xlink");
@@ -1960,10 +2042,32 @@ Svg_parser::parser_radialGradient(const xmlpp::Node* node)
 		if(!link.empty()){
 			//inkscape always use link, i don't need parser stops here, but it's possible
 			std::list<ColorStop> stops = get_colorStop(link);
-			if (!stops.empty())
-				rg.push_back(RadialGradient(id,cx,cy,r,stops,mtx));
+			if (!stops.empty()) {
+				RadialGradient radial_gradient(id,cx,cy,r,stops,mtx);
+				radial_gradient.spread_method = SVGGradient::parse_spread_method(spread_method_string);
+				rg.push_back(radial_gradient);
+			}
 		}
 	}
+}
+
+SVGGradient::SpreadMethod
+SVGGradient::parse_spread_method(const std::string& x)
+{
+	if (x.empty())
+		return SpreadMethod::PAD;
+
+	std::string s = x;
+	synfig::strtolower(s);
+	if (s == "pad")
+		return SpreadMethod::PAD;
+	if (s == "repeat")
+		return SpreadMethod::REPEAT;
+	if (s == "reflect")
+		return SpreadMethod::REFLECT;
+
+	synfig::error(_("Unknown gradient spreadMethod: %s. Assuming 'pad'"), x.c_str());
+	return SpreadMethod::PAD;
 }
 
 ColorStop::ColorStop(const String& color, float opacity, const Gamma& gamma, float pos)
@@ -1995,6 +2099,60 @@ RadialGradient::RadialGradient(const String& gradient_name, float cx, float cy, 
 	: name(gradient_name), cx(cx), cy(cy), r(r),
 	  stops(stops), transform(transform)
 {}
+
+void
+Svg_parser::parser_clipPath(const xmlpp::Node* node, Style style)
+{
+	if (const xmlpp::Element* nodeElement = dynamic_cast<const xmlpp::Element*>(node)) {
+		Glib::ustring id = nodeElement->get_attribute_value("id");
+		if (id.empty()) {
+			synfig::error(_("SVG Parser: element clipPath without id"));
+		} else {
+			// SVG 1.1 14.3.5
+			// The ‘clipPath’ element itself and its child elements do not inherit clipping paths from the ancestors of the ‘clipPath’ element.
+			style.merge("clip-path", "none");
+			style.merge(nodeElement);
+			clippath_library[id] = {nodeElement, style};
+		}
+	}
+}
+
+void
+synfig::Svg_parser::build_clip_path(xmlpp::Element* root, const std::string& clip_path_value, const SVGMatrix& mtx, StringList applied_clip_paths)
+{
+	if (isURLValue(clip_path_value)) {
+		const String clip_path_url = getURL(clip_path_value);
+		if (clip_path_url.empty() || clip_path_url.front() != '#') {
+			// Testing on Firefox and Chromium, empty URL means no clipping
+			// So, nothing to do here.
+		} else {
+			const String clip_path_id = clip_path_url.substr(1);
+			if (std::find(applied_clip_paths.begin(), applied_clip_paths.end(), clip_path_id) != applied_clip_paths.end()) {
+				synfig::error(_("SVG Parser: Recursive clip-path is not allowed; ignoring it: %s uses itself as clip-path (directly or not)."), clip_path_value.c_str());
+			} else {
+				xmlpp::Element* clip_path = initializeClipNode(root->add_child("layer"), "clip-path " + clip_path_url);
+				const auto it = clippath_library.find(clip_path_id);
+				if (it == clippath_library.end()) {
+					synfig::error(_("SVG Parser: Unknown clip-path element: %s ."), clip_path_value.c_str());
+				} else {
+					const xmlpp::Element* cpnode = it->second.first;
+					if (!cpnode) {
+						synfig::error(_("SVG Parser: Internal error: clip-path element %s has no node."), clip_path_value.c_str());
+					} else {
+						applied_clip_paths.push_back(clip_path_id);
+						for (const auto& node : cpnode->get_children()) {
+							if (auto elem = dynamic_cast<xmlpp::Element*>(node)) {
+								parser_graphics(elem, clip_path, it->second.second, mtx, applied_clip_paths);
+							}
+						}
+					}
+				}
+			}
+		}
+	} else {
+		synfig::error(_("SVG Parser: Unsupported clip-path attribute: %s ."), clip_path_value.c_str());
+	}
+}
 
 BLine::BLine(std::vector<Vertex> points, bool loop)
 	: points(points), loop(loop),
@@ -2139,6 +2297,15 @@ Svg_parser::build_param(xmlpp::Element* root, const String& name, const String& 
 }
 
 void
+synfig::Svg_parser::build_param(xmlpp::Element* root, const String& name, bool value)
+{
+	if (!name.empty())
+		root->set_attribute("name", name);
+	xmlpp::Element* child = root->add_child("bool");
+	child->set_attribute("value", value ? "true" : "false");
+}
+
+void
 Svg_parser::build_integer(xmlpp::Element* root, const String& name, int value)
 {
 	if(!name.empty()) root->set_attribute("name",name);
@@ -2215,15 +2382,31 @@ Svg_parser::initializeGroupLayerNode(xmlpp::Element* root, const String& name)
 	return child->add_child("canvas");
 }
 
+xmlpp::Element*
+Svg_parser::initializeClipNode(xmlpp::Element* root, const String& name)
+{
+	root->set_attribute("type","group");
+	root->set_attribute("active","true");
+	root->set_attribute("version","0.1");
+	root->set_attribute("desc",name);
+	build_param (root->add_child("param"),"z_depth","real","0");
+	build_param (root->add_child("param"),"amount","real","1");
+	build_param (root->add_child("param"),"blend_method","integer","23");
+	build_vector (root->add_child("param"),"origin",0,0);
+	xmlpp::Element *child=root->add_child("param");
+	child->set_attribute("name","canvas");
+	return child->add_child("canvas");
+}
+
 /* === COORDINATES & TRANSFORMATIONS ======================================= */
 void
 Svg_parser::coor2vect(float *x,float *y){
 	float sx, sy;
 	sx=*x;
 	sy=*y;
-	sy= height-sy;
-	sx= sx - ox;
-	sy= sy - oy;
+	sy = view_box_.get_height() - sy;
+	sx = sx - ox_;
+	sy = sy - oy_; // (h - sy) - y0 - h/2 = -sy + h/2 - y0
 	sx= sx / kux;
 	sy= sy / kux;
 	*x=sx; *y=sy;
@@ -2694,6 +2877,38 @@ getRadian(float sexa){
 	return (sexa*2*PI)/360;
 }
 
+static bool
+isURLValue(const String& url)
+{
+	const String clean_url = synfig::trim(url);
+	if (clean_url.compare(0, 4, "url(") == 0) {
+		if (clean_url.back() == ')') {
+			return true;
+		}
+	}
+	return false;
+}
+
+static String
+getURL(const String& url)
+{
+	const String clean_url = synfig::trim(url);
+	if (clean_url.compare(0, 4, "url(") == 0) {
+		if (clean_url.back() == ')') {
+			const std::string::size_type quote_init_pos = clean_url.find_first_of("'\"", 4);
+			const std::string::size_type quote_end_pos = clean_url.find_last_of("'\"");
+			// It can be quoted with " or ' characters
+			if (quote_init_pos != std::string::npos && quote_end_pos != std::string::npos && quote_init_pos != quote_end_pos)
+				return clean_url.substr(quote_init_pos + 1, quote_end_pos - quote_init_pos - 1);
+			// or not quoted at all - as in Example lingrad01 in chapter 13 Gradients and Patterns of SVG 1.1 specs
+			// https://www.w3.org/Graphics/SVG/1.1/pservers.html
+			return synfig::trim(clean_url.substr(4, clean_url.length() - 4 - 1));
+		}
+	}
+	synfig::error(_("SVG Parser: unsupported URL: %s"), clean_url.c_str());
+	return {};
+}
+
 static std::vector<String>
 tokenize(const String& str,const String& delimiters){
 	std::vector<String> tokens;
@@ -2902,6 +3117,19 @@ get_inkscape_version(const xmlpp::Element* svgNodeElement)
 	return 0; // not inkscape ;)
 }
 
+static Glib::ustring
+fetch_element_label_or_id(const xmlpp::Element* nodeElement)
+{
+	if (!nodeElement) {
+		synfig::error("SVG Parser: can't fetch SVG node label or id because node is null");
+		return "";
+	}
+	const Glib::ustring label = trim(nodeElement->get_attribute_value("label", "inkscape"));
+	if (!label.empty())
+		return label;
+	return nodeElement->get_attribute_value("id");
+}
+
 /**
  * A parser for CSS style 'font-size'.
  * Instantiate with parent font-size (or let the default value) and call parse() with the font-size value string.
@@ -3038,10 +3266,10 @@ Style::merge(const xmlpp::Element *elem)
 	//   - relative values will have the same units as the value to which it is relative
 	//      and percentage lengths are relative to current viewport or bounding box dimensions
 	//   - if a 'clip-path' property is specified on an ancestor element, and the current element
-	//       has a 'clip-path' of none, the ancestor's clipping path still applies to current element
+	//       has a 'clip-path' of none (default), the ancestor's clipping path still applies to current element
 
 	for (const auto& prop : style.data) {
-		if (prop.first == "clip-path" && prop.second == "none")
+		if (prop.first == "clip-path" && (prop.second == "none" || prop.second.empty()))
 			continue;
 
 		// Font size is special: it has relative values whose reference value is unrelated to viewport size,
@@ -3068,6 +3296,12 @@ Style::merge(const xmlpp::Element *elem)
 
 		data[prop.first] = prop.second;
 	}
+}
+
+void
+synfig::Style::merge(const std::string& property, const std::string& value)
+{
+	push(property, value);
 }
 
 std::string

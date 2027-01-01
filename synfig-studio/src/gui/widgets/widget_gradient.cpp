@@ -181,8 +181,7 @@ Widget_Gradient::insert_cpoint(float x)
 	new_cpoint.pos=x;
 	new_cpoint.color=gradient_(x);
 	gradient_.push_back(new_cpoint);
-	gradient_.sort();
-	gradient_.sort();
+	gradient_.sync();
 	set_selected_cpoint(new_cpoint);
 	queue_draw();
 }
@@ -199,6 +198,7 @@ void
 Widget_Gradient::popup_menu(float x)
 {
 	Gtk::Menu* menu(manage(new Gtk::Menu()));
+	menu->attach_to_widget(*this);
 	menu->signal_hide().connect(sigc::bind(sigc::ptr_fun(&delete_widget), menu));
 
 	std::vector<Gtk::Widget*> children = menu->get_children();
@@ -253,7 +253,7 @@ Widget_Gradient::update_cpoint(const synfig::Gradient::CPoint &x)
 	if (iter != gradient_.end()) {
 		iter->pos=x.pos;
 		iter->color=x.color;
-		gradient_.sort();
+		gradient_.sync();
 		queue_draw();
 	}
 }
@@ -304,7 +304,7 @@ Widget_Gradient::on_event(GdkEvent *event)
 				else
 				{
 					iter->pos=pos;
-					gradient_.sort();
+					gradient_.sync();
 				}
 
 //				signal_value_changed_();

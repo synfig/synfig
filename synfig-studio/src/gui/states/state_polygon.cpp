@@ -241,6 +241,24 @@ public:
 	void run();
 	void toggle_layer_creation();
 
+	class EgressAvoider
+	{
+	public:
+		explicit EgressAvoider(bool& egress_on_selection_change)
+			: egress_on_selection_change_(egress_on_selection_change)
+		{
+			previous_value = egress_on_selection_change;
+			egress_on_selection_change_ = false;
+		}
+		virtual ~EgressAvoider()
+		{
+			egress_on_selection_change_ = previous_value;
+		}
+	private:
+		bool& egress_on_selection_change_;
+		bool previous_value;
+	};
+
 };	// END of class StatePolygon_Context
 
 /* === M E T H O D S ======================================================= */
@@ -691,15 +709,15 @@ StatePolygon_Context::run()
 	ValueBase blend_param_value(get_blend());
 	blend_param_value.set_static(true);
 
+	EgressAvoider egress_guard(egress_on_selection_change);
+
 	///////////////////////////////////////////////////////////////////////////
 	//   P O L Y G O N
 	///////////////////////////////////////////////////////////////////////////
 
 	if (get_layer_polygon_flag())
 	{
-		egress_on_selection_change=false;
 		layer=get_canvas_interface()->add_layer_to("polygon",canvas,depth);
-		egress_on_selection_change=true;
 		if (!layer)
 		{
 			get_canvas_view()->get_ui_interface()->error(_("Unable to create layer"));
@@ -776,9 +794,7 @@ StatePolygon_Context::run()
 	{
 		synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-		egress_on_selection_change=false;
 		Layer::Handle layer(get_canvas_interface()->add_layer_to("curve_gradient",canvas,depth));
-		egress_on_selection_change=true;
 		if (!layer)
 		{
 			get_canvas_view()->get_ui_interface()->error(_("Unable to create layer"));
@@ -849,9 +865,7 @@ StatePolygon_Context::run()
 	{
 		synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-		egress_on_selection_change=false;
 		Layer::Handle layer(get_canvas_interface()->add_layer_to("plant",canvas,depth));
-		egress_on_selection_change=true;
 		if (!layer)
 		{
 			get_canvas_view()->get_ui_interface()->error(_("Unable to create layer"));
@@ -919,9 +933,7 @@ StatePolygon_Context::run()
 	{
 		synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-		egress_on_selection_change=false;
 		Layer::Handle layer(get_canvas_interface()->add_layer_to("region",canvas,depth));
-		egress_on_selection_change=true;
 		if (!layer)
 		{
 			get_canvas_view()->get_ui_interface()->error(_("Unable to create layer"));
@@ -997,9 +1009,7 @@ StatePolygon_Context::run()
 	{
 		synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-		egress_on_selection_change=false;
 		Layer::Handle layer(get_canvas_interface()->add_layer_to("outline",canvas,depth));
-		egress_on_selection_change=true;
 		if (!layer)
 		{
 			get_canvas_view()->get_ui_interface()->error(_("Unable to create layer"));
@@ -1076,9 +1086,7 @@ StatePolygon_Context::run()
 	{
 		synfigapp::PushMode push_mode(get_canvas_interface(),synfigapp::MODE_NORMAL);
 
-		egress_on_selection_change=false;
 		Layer::Handle layer(get_canvas_interface()->add_layer_to("advanced_outline",canvas,depth));
-		egress_on_selection_change=true;
 		if (!layer)
 		{
 			get_canvas_view()->get_ui_interface()->error(_("Unable to create layer"));
@@ -1147,10 +1155,8 @@ StatePolygon_Context::run()
 		}
 	}
 
-	egress_on_selection_change=false;
 	get_canvas_interface()->get_selection_manager()->clear_selected_layers();
 	get_canvas_interface()->get_selection_manager()->set_selected_layers(layer_selection);
-	egress_on_selection_change=true;
 
 	//post clean up stuff...
 	reset();
@@ -1199,7 +1205,7 @@ StatePolygon_Context::refresh_ducks()
 
 	std::list<synfig::Point>::iterator iter=polygon_point_list.begin();
 
-	etl::handle<WorkArea::Duck> duck;
+	WorkArea::Duck::Handle duck;
 	duck=new WorkArea::Duck(*iter);
 	duck->set_editable(true);
 #ifdef DISTINGUISH_FIRST_DUCK
@@ -1216,7 +1222,7 @@ StatePolygon_Context::refresh_ducks()
 
 	for(++iter;iter!=polygon_point_list.end();++iter)
 	{
-		etl::handle<WorkArea::Bezier> bezier(new WorkArea::Bezier());
+		WorkArea::Bezier::Handle bezier(new WorkArea::Bezier());
 		bezier->p1=bezier->c1=duck;
 
 		duck=new WorkArea::Duck(*iter);

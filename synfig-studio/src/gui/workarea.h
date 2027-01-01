@@ -69,6 +69,7 @@ namespace studio
 class CanvasView;
 class WorkAreaRenderer;
 class Renderer_Canvas;
+class Renderer_BrushOverlay;
 class LockDucks;
 class Dialog_Guide;
 
@@ -137,6 +138,7 @@ private:
 	etl::loose_handle<studio::Instance> instance;
 	etl::loose_handle<studio::CanvasView> canvas_view;
 	etl::handle<Renderer_Canvas> renderer_canvas;
+	etl::handle<Renderer_BrushOverlay> renderer_brush_overlay;
 
 	// Widgets
 	Gtk::Button* menubutton_box;
@@ -171,8 +173,8 @@ private:
 	/*! \see drag_point */
 	DragMode drag_mode;
 
-	etl::handle<Duckmatic::Duck> clicked_duck;
-	etl::handle<Duckmatic::Duck> hover_duck;
+	Duckmatic::Duck::Handle clicked_duck;
+	Duckmatic::Duck::Handle hover_duck;
 
 	//! When dragging the viewport, this is set to the origin of the drag
 	synfig::Point drag_point;
@@ -362,6 +364,7 @@ public:
 	const etl::loose_handle<studio::Instance>& get_instance() const { return instance; }
 	const etl::loose_handle<studio::CanvasView>& get_canvas_view() const { return canvas_view; }
 	const etl::handle<Renderer_Canvas>& get_renderer_canvas() const { return renderer_canvas; }
+	const etl::handle<Renderer_BrushOverlay>& get_renderer_brush_overlay() const { return renderer_brush_overlay; }
 
 	void refresh_dimension_info();
 

@@ -41,6 +41,7 @@
 #include <gtkmm/treemodelsort.h>
 
 #include <gui/app.h>
+#include <gui/cellrenderer/cellrenderer_icontoggle.h>
 #include <gui/cellrenderer/cellrenderer_value.h>
 #include <gui/cellrenderer/cellrenderer_timetrack.h>
 #include <gui/exception_guard.h>
@@ -161,6 +162,14 @@ LayerTree::create_layer_tree()
 		cellrenderer->signal_toggled().connect(sigc::mem_fun(*this, &studio::LayerTree::on_layer_toggle));
 		column->pack_start(*cellrenderer,false);
 		column->add_attribute(cellrenderer->property_active(), layer_model.active);
+
+		CellRenderer_IconToggle* cellrenderer_lock = Gtk::manage( new CellRenderer_IconToggle() );
+		cellrenderer_lock->property_active_icon_name() = "layer_lock_on_icon";
+		cellrenderer_lock->property_inactive_icon_name() = "layer_lock_off_icon";
+		cellrenderer_lock->signal_toggled().connect(sigc::mem_fun(*this, &studio::LayerTree::on_layer_hitlocked_toggle));
+		column->pack_start(*cellrenderer_lock, false);
+		column->add_attribute(cellrenderer_lock->property_active(), layer_model.hit_locked);
+
 		layer_tree_view().append_column(*column);
 	}
 
@@ -426,9 +435,27 @@ LayerTree::select_layer(synfig::Layer::Handle layer)
 			iter=sorted_layer_tree_store_->convert_child_iter_to_iter(iter);
 
 		Gtk::TreePath path(iter);
-		layer_tree_view().expand_to_path(path);
+		// do not auto expand when selecting a group layer to avoid "opening" it on selection
+		if(!(layer->get_name() == "group"))
+			layer_tree_view().expand_to_path(path);
+
 		layer_tree_view().scroll_to_row(path);
 		layer_tree_view().get_selection()->select(iter);
+
+		// ensure the TreeView cursor will be on one of the selected items.
+		// Example case it wouldn't be (reported by Svarov):
+		//  1. Create 3 Circe layers
+		//  2. Group 2 of them via button in Layers Panel
+		//  3. Press Enter key to rename it
+		//  4. Type something and you will see that a layer below actually gets renamed
+		// Here we ensure the cursor will be on the first selected item
+		Gtk::TreePath cursor_path;
+		Gtk::TreeViewColumn* cursor_column;
+		layer_tree_view().get_cursor(cursor_path, cursor_column);
+		if (cursor_path) {
+			if (!layer_tree_view().get_selection()->is_selected(cursor_path))
+				layer_tree_view().set_cursor(path);
+		}
 	}
 }
 
@@ -713,6 +740,21 @@ LayerTree::on_layer_toggle(const Glib::ustring& path_string)
 	row[layer_model.active]=!active;
 }
 
+void
+LayerTree::on_layer_hitlocked_toggle(const Glib::ustring& path_string)
+{
+	Gtk::TreePath path(path_string);
+
+	const Gtk::TreeIter iter = layer_tree_view().get_model()->get_iter(path);
+	if (!iter)
+		return;
+	const Gtk::TreeRow& row = *iter;
+	if (!row)
+		return;
+	bool hit_locked = static_cast<bool>(row[layer_model.hit_locked]);
+	row[layer_model.hit_locked] = !hit_locked;
+}
+
 #ifdef TIMETRACK_IN_PARAMS_PANEL
 void
 LayerTree::on_waypoint_clicked_layertree(const etl::handle<synfig::Node>& node,
@@ -863,12 +905,14 @@ LayerTree::on_param_tree_event(GdkEvent *event)
 					{
 						synfigapp::ValueDesc value_desc(row[param_model.value_desc]);
 						Gtk::Menu* menu(manage(new Gtk::Menu()));
+						menu->attach_to_widget(param_tree_view_);
 						menu->signal_hide().connect(sigc::bind(sigc::ptr_fun(&delete_widget), menu));
 						App::get_instance(param_tree_store_->canvas_interface()->get_canvas())->make_param_menu(menu,param_tree_store_->canvas_interface()->get_canvas(),value_desc,0.5f);
 						menu->popup(event->button.button,gtk_get_current_event_time());
 						return true;
 					}
 					Gtk::Menu* menu(manage(new Gtk::Menu()));
+					menu->attach_to_widget(param_tree_view_);
 					menu->signal_hide().connect(sigc::bind(sigc::ptr_fun(&delete_widget), menu));
 					std::list<synfigapp::ValueDesc> value_desc_list;
 					ParamDesc param_desc(row[param_model.param_desc]);

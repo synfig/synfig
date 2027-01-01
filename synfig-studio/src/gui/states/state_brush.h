@@ -3,7 +3,9 @@
 **	\brief Template Header
 **
 **	\legal
-**	......... ... 2014 Ivan Mahonin
+**	Copyright (c) 2014 Ivan Mahonin
+**	......... ... 2025 Abdelhadi Wael
+**	......... ... 2026 Synfig Contributors
 **
 **	This file is part of Synfig.
 **
@@ -25,13 +27,12 @@
 
 /* === S T A R T =========================================================== */
 
-#ifndef __SYNFIG_STUDIO_STATE_BRUSH_H
-#define __SYNFIG_STUDIO_STATE_BRUSH_H
+#ifndef SYNFIG_STUDIO_STATE_BRUSH_H
+#define SYNFIG_STUDIO_STATE_BRUSH_H
 
 /* === H E A D E R S ======================================================= */
 
 #include "smach.h"
-
 
 /* === M A C R O S ========================================================= */
 
@@ -48,7 +49,7 @@ class StateBrush : public Smach::state<StateBrush_Context>
 public:
 	StateBrush();
 	~StateBrush();
-	virtual void* enter_state(studio::CanvasView* machine_context) const;
+	void* enter_state(studio::CanvasView* machine_context) const override;
 }; // END of class StateBrush
 
 extern StateBrush state_brush;

@@ -256,7 +256,11 @@ ValueNode_Bone::ValueNode_Bone(const ValueBase &value, Canvas::LooseHandle canva
 
 		name = unique_name(name);
 
-		set_link("name",ValueNode_Const::create(name));
+		{
+			ValueBase vb_name(name);
+			vb_name.set_static(true);
+			set_link("name", ValueNode_Const::create(vb_name));
+		}
 #ifndef HIDE_BONE_FIELDS
 		set_link("origin",ValueNode_Const::create(bone.get_origin()));
 		set_link("angle",ValueNode_Const::create(bone.get_angle()));
@@ -587,6 +591,7 @@ ValueNode_Bone::get_children_vocab_vfunc() const
 	ret.push_back(ParamDesc("name")
 		.set_local_name(_("Name"))
 		.set_description(_("The name of the bone"))
+		.set_static(true)
 	);
 
 	ret.push_back(ParamDesc("parent")
@@ -950,7 +955,7 @@ void
 ValueNode_Bone::ref() const noexcept
 {
 	DEBUG_LOG("SYNFIG_DEBUG_BONE_REFCOUNT",
-		"%s:%d %s   ref valuenode_bone %*s -> %2d\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), (count()*2), "", count()+1);
+		"%s:%d %s   ref valuenode_bone %*s -> %2d\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), (use_count()*2), "", use_count()+1);
 
 	LinkableValueNode::ref();
 }
@@ -959,7 +964,7 @@ void
 ValueNode_Bone::unref()const
 {
 	DEBUG_LOG("SYNFIG_DEBUG_BONE_REFCOUNT",
-		"%s:%d %s unref valuenode_bone %*s%2d <-\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), ((count()-1)*2), "", count()-1);
+		"%s:%d %s unref valuenode_bone %*s%2d <-\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), ((use_count()-1)*2), "", use_count()-1);
 
 	LinkableValueNode::unref();
 }
@@ -1072,7 +1077,7 @@ void
 ValueNode_Bone_Root::ref() const noexcept
 {
 	DEBUG_LOG("SYNFIG_DEBUG_BONE_REFCOUNT",
-		"%s:%d %s   ref valuenode_bone_root %*s -> %2d\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), (count()*2), "", count()+1);
+		"%s:%d %s   ref valuenode_bone_root %*s -> %2d\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), (use_count()*2), "", use_count()+1);
 
 	LinkableValueNode::ref();
 }
@@ -1081,7 +1086,7 @@ void
 ValueNode_Bone_Root::unref()const
 {
 	DEBUG_LOG("SYNFIG_DEBUG_BONE_REFCOUNT",
-		"%s:%d %s unref valuenode_bone_root %*s%2d <-\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), ((count()-1)*2), "", count()-1);
+		"%s:%d %s unref valuenode_bone_root %*s%2d <-\n", __FILE__, __LINE__, GET_GUID_CSTR(get_guid()), ((use_count()-1)*2), "", use_count()-1);
 
 	LinkableValueNode::unref();
 }

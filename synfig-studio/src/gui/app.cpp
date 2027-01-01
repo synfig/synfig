@@ -79,6 +79,7 @@
 
 #include <gui/dialogs/about.h>
 #include <gui/dialogs/dialog_color.h>
+#include <gui/dialogs/dialog_fixmissingfiles.h>
 #include <gui/dialogs/dialog_gradient.h>
 #include <gui/dialogs/dialog_input.h>
 #include <gui/dialogs/dialog_setup.h>
@@ -148,6 +149,7 @@
 #include <gui/exception_guard.h>
 
 #include <synfigapp/action.h>
+#include <synfigapp/actions/layerpaint.h>
 #include <synfigapp/canvasinterface.h>
 #include <synfigapp/main.h>
 #include <synfigapp/settings.h>
@@ -299,6 +301,8 @@ bool   studio::App::enable_mainwin_menubar = true;
 bool   studio::App::enable_mainwin_toolbar = true;
 String studio::App::ui_language ("os_LANG");
 long   studio::App::ui_handle_tooltip_flag(Duck::STRUCT_DEFAULT);
+
+int    studio::App::brush_undo_mode = 1;
 
 static int max_recent_files_=25;
 int    studio::App::get_max_recent_files()      { return max_recent_files_; }
@@ -637,6 +641,11 @@ public:
 				value=App::image_editor_path;
 				return true;
 			}
+			if(key=="brush_undo_mode")
+			{
+				value=strprintf("%i", App::brush_undo_mode);
+				return true;
+			}
 		}
 		catch(...)
 		{
@@ -852,6 +861,12 @@ public:
 				for (auto& instance : App::instance_list)
 					instance->set_clear_redo_stack_on_new_action(value != "0");
 			}
+			if(key=="brush_undo_mode")
+			{
+				int i(atoi(value.c_str()));
+				App::brush_undo_mode = i;
+				return true;
+			}
 		}
 		catch(...)
 		{
@@ -899,6 +914,7 @@ public:
 		ret.push_back("enable_mainwin_menubar");
 		ret.push_back("ui_handle_tooltip_flag");
 		ret.push_back("image_editor_path");
+		ret.push_back("brush_undo_mode");
 
 
 		return ret;
@@ -1012,8 +1028,8 @@ DEFINE_ACTION("mask-bone-setup-ducks",          _("Show Bone Setup Handles"))
 DEFINE_ACTION("mask-bone-recursive-ducks",      _("Show Recursive Scale Bone Handles"))
 DEFINE_ACTION("mask-bone-ducks",                _("Next Bone Handles"))
 
-for (std::list<int>::iterator iter = CanvasView::get_pixel_sizes().begin(); iter != CanvasView::get_pixel_sizes().end(); ++iter)
-DEFINE_ACTION(strprintf("lowres-pixel-%d", *iter), strprintf(_("Set Low-Res pixel size to %d"), *iter))
+for (const int pixel_size : CanvasView::get_pixel_sizes())
+DEFINE_ACTION(strprintf("lowres-pixel-%d", pixel_size), strprintf(_("Set Low-Res pixel size to %d"), pixel_size))
 
 DEFINE_ACTION("toggle-rulers-show",  _("Toggle Rulers Show"))
 DEFINE_ACTION("toggle-grid-show",  _("Toggle Grid Show"))
@@ -1172,8 +1188,8 @@ DEFINE_ACTION("switch-to-rightmost-tab",  _("Switch to Rightmost Tab"))
 "			<separator name='pixel-size-separator'/>"
 ;
 
-	for (std::list<int>::iterator iter = CanvasView::get_pixel_sizes().begin(); iter != CanvasView::get_pixel_sizes().end(); ++iter)
-		ui_info_menu += strprintf("			<menuitem action='lowres-pixel-%d' />", *iter);
+	for (const auto& pixel_size : CanvasView::get_pixel_sizes())
+		ui_info_menu += strprintf("			<menuitem action='lowres-pixel-%d' />", pixel_size);
 
 	ui_info_menu +=
 "		</menu>"
@@ -1371,6 +1387,7 @@ App::get_default_accel_map()
 		{"p",             "<Actions>/action_group_state_manager/set-state-draw"},
 		{"k",             "<Actions>/action_group_state_manager/set-state-sketch"},
 		{"w",             "<Actions>/action_group_state_manager/set-state-width"},
+		{"h",             "<Actions>/action_group_state_manager/set-state-brush"},
 
 		// Classic edit
 		{"<Primary>x",              "<Actions>/action_group_layer_action_manager/cut"},
@@ -2274,6 +2291,7 @@ App::quit()
 			_("Close"));
 		return;
 	}
+	synfigapp::Action::LayerPaint::cleanup_history();
 
 	while(!instance_list.empty())
 		if (!instance_list.front()->safe_close())
@@ -3644,7 +3662,10 @@ App::open(filesystem::Path filename, /* std::string as, */ synfig::FileContainer
 	try
 	{
 		OneMoment one_moment;
-		String errors, warnings;
+
+		MissingFileFixer missing_files;
+		LoadingIssues issues;
+		issues.missing_files = &missing_files;
 
 		// try open container
 		FileSystem::Handle container = CanvasFileNaming::make_filesystem_container(filename.u8string(), truncate_storage_size);
@@ -3660,39 +3681,61 @@ App::open(filesystem::Path filename, /* std::string as, */ synfig::FileContainer
 		// file to open inside canvas file-system
 		String canvas_filename = CanvasFileNaming::project_file(filename.u8string());
 
-		Canvas::Handle canvas = open_canvas_as(canvas_file_system ->get_identifier(canvas_filename), filename.u8string(), errors, warnings);
-		if(canvas && get_instance(canvas))
-		{
-			get_instance(canvas)->find_canvas_view(canvas)->present();
-			info("%s is already open", canvas_filename.c_str());
-			// throw (String)strprintf(_("\"%s\" appears to already be open!"),filename.c_str());
-		}
-		else
-		{
-			if(!canvas)
-				throw (String)strprintf(_("Unable to load \"%s\":\n\n"), filename.u8_str()) + errors;
+		Canvas::Handle canvas;
 
-			// Set new pixel ratio
-			canvas->rend_desc().set_pixel_ratio(canvas->rend_desc().get_w(), canvas->rend_desc().get_h());
+		do {
+			canvas = open_canvas_as(canvas_file_system ->get_identifier(canvas_filename), filename.u8string(), issues);
+			if (canvas && get_instance(canvas)) {
+				get_instance(canvas)->find_canvas_view(canvas)->present();
+				info("%s is already open", canvas_filename.c_str());
+				// throw (String)strprintf(_("\"%s\" appears to already be open!"),filename.c_str());
+			} else {
+				if (!canvas) {
+					if (!missing_files.empty()) {
+						// show dialog
+						// if dialog cancelled, resume loop;
+						// if confirmed, continue.
+						auto dialog = Dialog_FixMissingFiles::create(*App::main_window);
+						if (!dialog) {
+							synfig::error(_("Couldn't open dialog for fixing missing files"));
+						} else {
+							dialog->set_canvas_filepath(filename);
+							dialog->set_broken_useids(missing_files);
+							if (dialog->run() == Gtk::RESPONSE_OK) {
+								continue;
+							}
+						}
+					}
+					throw (String)strprintf(_("Unable to load \"%s\":\n\n"), filename.u8_str()) + issues.errors;
+				}
 
-			if (!warnings.empty())
-				dialog_message_1b(
-					"WARNING",
-					_("Warning"),
-					"details",
-					_("Close"),
-					warnings);
+				// Set new pixel ratio
+				canvas->rend_desc().set_pixel_ratio(canvas->rend_desc().get_w(), canvas->rend_desc().get_h());
 
-			if (filename.u8string().find(custom_filename_prefix) != 0)
-				add_recent_file(filename);
+				if (!issues.warnings.empty())
+					dialog_message_1b(
+						"WARNING",
+						_("Warning"),
+						"details",
+						_("Close"),
+						issues.warnings);
 
-			etl::handle<Instance> instance(Instance::create(canvas, container));
+				if (filename.u8string().find(custom_filename_prefix) != 0)
+					add_recent_file(filename);
 
-			if(!instance)
-				throw (String)strprintf(_("Unable to create instance for \"%s\""), filename.u8_str());
+				etl::handle<Instance> instance(Instance::create(canvas, container));
 
-			one_moment.hide();
-		}
+				if (!instance)
+					throw (String)strprintf(_("Unable to create instance for \"%s\""), filename.u8_str());
+
+				one_moment.hide();
+
+				if (!missing_files.empty()) {
+					// This file isn't saved! mark it as such
+					instance->inc_action_count();
+				}
+			}
+		} while (!canvas);
 	}
 	catch(String &x)
 	{
@@ -3735,7 +3778,7 @@ App::open_from_temporary_filesystem(const filesystem::Path& temporary_filename)
 	try
 	{
 		OneMoment one_moment;
-		String errors, warnings;
+		LoadingIssues issues;
 
 		// try open temporary container
 		FileSystemTemporary::Handle file_system_temporary(new FileSystemTemporary(""));
@@ -3761,7 +3804,7 @@ App::open_from_temporary_filesystem(const filesystem::Path& temporary_filename)
 		// file to open inside canvas file system
 		String canvas_filename = CanvasFileNaming::project_file(canvas_file_system);
 
-		Canvas::Handle canvas(open_canvas_as(canvas_file_system->get_identifier(canvas_filename), as, errors, warnings));
+		Canvas::Handle canvas(open_canvas_as(canvas_file_system->get_identifier(canvas_filename), as, issues));
 		if(canvas && get_instance(canvas))
 		{
 			get_instance(canvas)->find_canvas_view(canvas)->present();
@@ -3771,12 +3814,12 @@ App::open_from_temporary_filesystem(const filesystem::Path& temporary_filename)
 		else
 		{
 			if(!canvas)
-				throw (String)strprintf(_("Unable to load \"%s\":\n\n"), temporary_filename.u8_str()) + errors;
+				throw (String)strprintf(_("Unable to load \"%s\":\n\n"), temporary_filename.u8_str()) + issues.errors;
 
-			if (warnings != "")
+			if (issues.warnings != "")
 				dialog_message_1b(
 						"WARNING",
-						strprintf("%s:\n\n%s", _("Warning"), warnings.c_str()),
+						strprintf("%s:\n\n%s", _("Warning"), issues.warnings.c_str()),
 						"details",
 						_("Close"));
 
@@ -3945,32 +3988,32 @@ App::open_from_plugin(const filesystem::Path& filename, const std::string& impor
 
 	if ( result ) {
 		OneMoment one_moment;
-		String errors, warnings;
+		LoadingIssues issues;
 
 		// try open container
 		FileSystem::Handle container = CanvasFileNaming::make_filesystem_container(tmp_filename.u8string(), 0);
 		if ( !container ) {
-			errors += strprintf(_("Unable to open container \"%s\"\n\n"), tmp_filename.u8_str());
+			issues.errors += strprintf(_("Unable to open container \"%s\"\n\n"), tmp_filename.u8_str());
 		} else {
 			FileSystem::Handle canvas_file_system = CanvasFileNaming::make_filesystem(container);
 			canvas_file_system = wrap_into_temporary_filesystem(canvas_file_system, tmp_filename.u8string(), filename.u8string(), 0);
 			String canvas_filename = CanvasFileNaming::project_file(tmp_filename.u8string());
-			Canvas::Handle canvas = open_canvas_as(canvas_file_system->get_identifier(canvas_filename), filename.u8string(), errors, warnings);
+			Canvas::Handle canvas = open_canvas_as(canvas_file_system->get_identifier(canvas_filename), filename.u8string(), issues);
 			if ( !canvas )
 			{
-				errors += strprintf(_("Unable to load \"%s\":\n\n"), filename.u8_str());
+				issues.errors += strprintf(_("Unable to load \"%s\":\n\n"), filename.u8_str());
 			}
 			else
 			{
 				if ( !get_instance(canvas) )
 				{
-					if (warnings != "")
-						dialog_message_1b("WARNING", _("Warning"), "details", _("Close"), warnings);
+					if (issues.warnings != "")
+						dialog_message_1b("WARNING", _("Warning"), "details", _("Close"), issues.warnings);
 
 					etl::handle<Instance> instance(Instance::create(canvas, container));
 
 					if ( !instance ) {
-						errors += strprintf(_("Unable to create instance for \"%s\""), filename.u8_str());
+						issues.errors += strprintf(_("Unable to create instance for \"%s\""), filename.u8_str());
 					}
 					one_moment.hide();
 				}
@@ -3980,8 +4023,8 @@ App::open_from_plugin(const filesystem::Path& filename, const std::string& impor
 			}
 		}
 
-		if ( !errors.empty() )
-			dialog_message_1b("ERROR", errors, "details", _("Close"));
+		if ( !issues.errors.empty() )
+			dialog_message_1b("ERROR", issues.errors, "details", _("Close"));
 	}
 
 	FileSystemNative::instance()->remove_recursive(tmp_filename);
