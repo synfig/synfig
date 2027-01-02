@@ -88,6 +88,8 @@ public:
 #endif
 	Glib::Cond cond_tile_queue_empty;
 	bool alive_flag;
+	const bool show_tile_outlines =
+    	getenv("SYNFIG_SHOW_TILE_OUTLINES") != nullptr;
 
 	sigc::connection ready_connection;
 
@@ -255,7 +257,7 @@ public:
 		{
 			tile_t& tile(tile_queue.front());
 
-			if (getenv("SYNFIG_SHOW_TILE_OUTLINES"))
+			if (show_tile_outlines)
 			{
 				Color red(1,0,0);
 				tile.surface.fill(red, 0, 0, 1, tile.surface.get_h());
