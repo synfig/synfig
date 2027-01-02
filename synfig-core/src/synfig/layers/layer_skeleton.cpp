@@ -73,8 +73,8 @@ Layer_Skeleton::Layer_Skeleton():
 {
 	std::vector<synfig::Bone> bones;
 	int bone_count = 1;
-	if (getenv("SYNFIG_NUMBER_OF_BONES_IN_SKELETON"))
-		bone_count = atoi(getenv("SYNFIG_NUMBER_OF_BONES_IN_SKELETON"));
+	if (const char* value = getenv("SYNFIG_NUMBER_OF_BONES_IN_SKELETON"))
+    	bone_count = atoi(value);
 	if (bone_count < 1) bone_count = 1;
 	else if (bone_count > 10) bone_count = 10;
 

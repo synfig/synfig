@@ -343,8 +343,8 @@ synfig::Main::Main(const synfig::String& rootpath,ProgressCallback *cb):
 	std::list<String> modules_to_load;
 	std::vector<String> locations;
 
-	if(getenv("SYNFIG_MODULE_LIST"))
-		locations.push_back(getenv("SYNFIG_MODULE_LIST"));
+	if (const char* module_list = getenv("SYNFIG_MODULE_LIST"))
+    	locations.push_back(module_list);
 	else
 	{
 		locations.push_back("./" MODULE_LIST_FILENAME);
@@ -363,8 +363,9 @@ synfig::Main::Main(const synfig::String& rootpath,ProgressCallback *cb):
 	#ifdef __APPLE__
 		locations.push_back("/Library/Frameworks/synfig.framework/Resources/" MODULE_LIST_FILENAME);
 		locations.push_back("/Library/Synfig/" MODULE_LIST_FILENAME);
-		if(getenv("HOME"))
-			locations.push_back(strprintf("%s/Library/Synfig/%s", getenv("HOME"), MODULE_LIST_FILENAME));
+		if (const char* home_env = getenv("HOME"))
+    		locations.push_back(strprintf("%s/Library/Synfig/%s",
+        		home_env, MODULE_LIST_FILENAME));
 	#endif
 	}
 
