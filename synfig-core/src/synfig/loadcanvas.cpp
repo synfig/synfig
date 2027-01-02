@@ -2638,6 +2638,16 @@ CanvasParser::parse_value_node(xmlpp::Element *element,Canvas::Handle canvas)
 
 	// If ValueBase::ident_type() recognizes the name, then we know it's a ValueBase
 	DEBUG_LOG("SYNFIG_DEBUG_LOAD_CANVAS", "%s:%d element name = '%s'\n", __FILE__, __LINE__, element->get_name().c_str());
+	if (element->get_name() == "bone_valuenode" && !in_bones_section
+		&& ValueNode_Bone::get_bone_map(canvas->get_root().get()).empty())
+	{
+		// The <bones> section is not written if canvas has no bones, so the GUID of the root bone is unknown here.
+		// As there is no other bone it could be linked to, use the root bone.
+		value_node = ValueNode_Const::create(ValueBase(ValueNode_Bone::get_root_bone()));
+		// The GUID in file belongs to the root bone, not to this new value node
+		guid = GUID();
+	}
+	else
 	if(element->get_name()!="canvas" && ValueBase::ident_type(element->get_name()) != type_nil)
 	{
 		DEBUG_LOG("SYNFIG_DEBUG_LOAD_CANVAS", "%s:%d parse_value_node calls parse_value\n", __FILE__, __LINE__);
