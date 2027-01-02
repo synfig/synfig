@@ -24,12 +24,17 @@
 /* ========================================================================= */
 
 #include <synfig/blinepoint.h>
+#include <synfig/canvas.h>
+#include <synfig/loadcanvas.h>
 #include <synfig/real.h>
+#include <synfig/savecanvas.h>
 #include <synfig/value.h>
 #include <synfig/type.h>
 #include <synfig/valuenodes/valuenode_bline.h>
 #include <synfig/valuenodes/valuenode_blinecalcvertex.h>
 #include <synfig/valuenodes/valuenode_const.h>
+
+#include <libxml++/libxml++.h>
 
 #include <vector>
 
@@ -935,6 +940,51 @@ void test_blinepoint_split_both() {
 	ASSERT_VECTOR_APPROX_EQUAL((Vector{4, 0}), bp.get_tangent2())
 }
 
+void test_blinepoint_const_serialization_preserves_split_tangents() {
+	const bool split_flags[][2] = {
+		{false, false},
+		{true, false},
+		{false, true},
+		{true, true},
+	};
+
+	for (const auto& flags : split_flags) {
+		BLinePoint expected;
+		expected.set_vertex(Vector{1.5, -2.25});
+		expected.set_width(2.5f);
+		expected.set_origin(0.25f);
+		expected.set_split_tangent_radius(flags[0]);
+		expected.set_split_tangent_angle(flags[1]);
+		expected.set_tangents(Vector{3.0, 0.0}, Vector{0.0, 4.0});
+
+		Canvas::Handle canvas = Canvas::create();
+		ValueNode::Handle value_node = ValueNode_Const::create(expected);
+		canvas->add_value_node(value_node, "test_bline_point");
+
+		const String xml = canvas_to_string(canvas);
+		xmlpp::DomParser parser;
+		parser.parse_memory(xml);
+		ASSERT(parser.get_document());
+
+		LoadingIssues issues;
+		Canvas::Handle loaded = open_canvas(parser.get_document()->get_root_node(), issues);
+		ASSERT(loaded);
+		ASSERT_EQUAL(String(), issues.errors);
+
+		ValueNode::Handle loaded_node = loaded->find_value_node("test_bline_point", type_bline_point);
+		ASSERT(loaded_node);
+		const BLinePoint actual = (*loaded_node)(Time(0)).get(BLinePoint());
+
+		ASSERT_EQUAL(expected.get_split_tangent_radius(), actual.get_split_tangent_radius());
+		ASSERT_EQUAL(expected.get_split_tangent_angle(), actual.get_split_tangent_angle());
+		ASSERT_VECTOR_APPROX_EQUAL(expected.get_tangent1(), actual.get_tangent1());
+		ASSERT_VECTOR_APPROX_EQUAL(expected.get_tangent2(), actual.get_tangent2());
+		ASSERT_VECTOR_APPROX_EQUAL(expected.get_vertex(), actual.get_vertex());
+		ASSERT_APPROX_EQUAL(expected.get_width(), actual.get_width());
+		ASSERT_APPROX_EQUAL(expected.get_origin(), actual.get_origin());
+	}
+}
+
 int main() {
 	Type::subsys_init();
 
@@ -972,6 +1022,7 @@ int main() {
 	TEST_FUNCTION(test_blinepoint_split_radius)
 	TEST_FUNCTION(test_blinepoint_split_angle)
 	TEST_FUNCTION(test_blinepoint_split_both)
+	TEST_FUNCTION(test_blinepoint_const_serialization_preserves_split_tangents)
 
 	TEST_SUITE_END();
 

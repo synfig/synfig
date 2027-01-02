@@ -715,6 +715,23 @@ CanvasParser::parse_bline_point(xmlpp::Element *element)
 	BLinePoint ret;
 	ret.set_split_tangent_both(false);
 
+	bool has_t2 = false;
+	bool has_split_radius = false;
+	bool has_split_angle = false;
+	bool split_radius = false;
+	bool split_angle = false;
+
+	if(element->get_attribute("split_radius"))
+	{
+		has_split_radius = true;
+		split_radius = is_true(element->get_attribute("split_radius")->get_value());
+	}
+	if(element->get_attribute("split_angle"))
+	{
+		has_split_angle = true;
+		split_angle = is_true(element->get_attribute("split_angle")->get_value());
+	}
+
 	xmlpp::Element::NodeList list = element->get_children();
 	for(xmlpp::Element::NodeList::iterator iter = list.begin(); iter != list.end(); ++iter)
 	{
@@ -795,7 +812,7 @@ CanvasParser::parse_bline_point(xmlpp::Element *element)
 			}
 
 			ret.set_tangent2(parse_vector(dynamic_cast<xmlpp::Element*>(*iter)));
-			ret.set_split_tangent_both(true);
+			has_t2 = true;
 		}
 		else
 		// width
@@ -853,6 +870,18 @@ CanvasParser::parse_bline_point(xmlpp::Element *element)
 			error_unexpected_element(child,child->get_name());
 		}
 	}
+
+	if(has_split_radius || has_split_angle)
+	{
+		ret.set_split_tangent_radius(has_split_radius && split_radius);
+		ret.set_split_tangent_angle(has_split_angle && split_angle);
+	}
+	else
+	{
+		// Files saved before split flags were stored infer them from <t2>
+		ret.set_split_tangent_both(has_t2);
+	}
+
 	return ret;
 }
 
