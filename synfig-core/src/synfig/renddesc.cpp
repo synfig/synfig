@@ -441,12 +441,18 @@ RendDesc::get_flags()const
 Real
 RendDesc::get_pixel_aspect()const
 {
-	if (!w_ || !h_) return 1.0;
-	Vector tmp=br_-tl_;
-	tmp[0]/=tmp[0];
-	tmp[1]/=tmp[1];
-	tmp[0]/=tmp[1];
-	if(tmp[0]<0.0)
+	if (!w_ || !h_)
+		return 1.0;
+
+	// Width and height of one pixel, in image coordinates.
+	// The ratio is what OpenEXR and the canvas info call pixel aspect.
+	Vector tmp = br_ - tl_;
+	tmp[0] /= w_;
+	tmp[1] /= h_;
+	if (tmp[1] == 0.0)
+		return 1.0;
+	tmp[0] /= tmp[1];
+	if (tmp[0] < 0.0)
 		return -tmp[0];
 	return tmp[0];
 }
